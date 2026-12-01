@@ -12,12 +12,15 @@ ENV PYTHONUNBUFFERED=1 \
     OPENCV_FOR_THREADS_NUM=2 \
     OPENCV_FFMPEG_CAPTURE_OPTIONS="threads;2"
 
-# ffmpeg/ffprobe are the engine; libgl + libglib are OpenCV's runtime deps.
+# ffmpeg/ffprobe are the engine; libgl + libglib are OpenCV's runtime deps;
+# fonts-noto-core provides crisp multi-script fallback glyphs alongside app/fonts.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ffmpeg \
       libgl1 \
       libglib2.0-0 \
+      fonts-noto-core \
+      fontconfig \
       curl \
  && rm -rf /var/lib/apt/lists/*
 

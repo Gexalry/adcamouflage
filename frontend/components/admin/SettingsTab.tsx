@@ -4,6 +4,7 @@ import { Loader2, Megaphone, Save, Settings2, Tags } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import DangerZoneCard from "@/components/admin/DangerZoneCard";
+import AiStudioCard from "@/components/admin/AiStudioCard";
 import EmailsCard from "@/components/admin/EmailsCard";
 import FreeTrialCard from "@/components/admin/FreeTrialCard";
 import GroupEmailCard from "@/components/admin/GroupEmailCard";
@@ -125,6 +126,8 @@ export function SettingsTab({ plans, onPlansChanged }: SettingsTabProps) {
   return (
     <div className="space-y-6">
     <TokenPlansCard onSaved={onPlansChanged} />
+
+    <AiStudioCard />
 
     <FreeTrialCard />
 

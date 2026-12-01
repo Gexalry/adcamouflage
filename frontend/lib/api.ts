@@ -2,9 +2,13 @@ import type {
   AssetJob,
   BatchCreated,
   BatchStatus,
+  CaptionCue,
+  DubQualityMode,
   HealthReport,
   MutationOptions,
   PresetCatalogue,
+  StudioCapabilities,
+  StudioVoice,
 } from "./types";
 
 /**
@@ -204,4 +208,105 @@ export function createBatch(
 /** Turn a relative API download path into an absolute URL. */
 export function absoluteUrl(path: string): string {
   return path.startsWith("http") ? path : `${API_BASE}${path}`;
+}
+
+// --- studio captions & AI voiceover localization ---------------------------
+
+export function getStudioCapabilities(): Promise<StudioCapabilities> {
+  return request<StudioCapabilities>("/api/v1/studio/capabilities");
+}
+
+export function getStudioVoices(): Promise<{ voices: StudioVoice[]; extended_loaded: boolean }> {
+  return request<{ voices: StudioVoice[]; extended_loaded: boolean }>("/api/v1/studio/voices");
+}
+
+export function parseStudioSrt(srt: string, maxWordsPerLine = 3): Promise<{ cues: CaptionCue[] }> {
+  return request<{ cues: CaptionCue[] }>("/api/v1/studio/parse-srt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ srt, max_words_per_line: maxWordsPerLine }),
+  });
+}
+
+export function exportStudioSrt(cues: CaptionCue[]): Promise<{ srt: string }> {
+  return request<{ srt: string }>("/api/v1/studio/export-srt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cues }),
+  });
+}
+
+export interface TranscribeResponse {
+  detected_language: string;
+  speaker_profile: {
+    detected_language: string;
+    gender: string;
+    energy: string;
+    recommended_voice: string;
+    style_cue: string;
+  };
+  cues: CaptionCue[];
+}
+
+export function transcribeVideo(
+  file: File,
+  params: { languageHint?: string; maxWordsPerLine?: number; brandTerms?: string[] } = {},
+  signal?: AbortSignal,
+): Promise<TranscribeResponse> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("language_hint", params.languageHint || "original");
+  form.append("max_words_per_line", String(params.maxWordsPerLine ?? 3));
+  form.append("brand_terms", (params.brandTerms ?? []).join(","));
+  return request<TranscribeResponse>("/api/v1/studio/transcribe", {
+    method: "POST",
+    body: form,
+    signal,
+  });
+}
+
+export function translateStudioCues(params: {
+  cues: CaptionCue[];
+  targetLanguages: string[];
+  sourceLanguage?: string;
+  brandTerms?: string[];
+  pacingMatch?: boolean;
+}): Promise<{ translations: Record<string, CaptionCue[]> }> {
+  return request<{ translations: Record<string, CaptionCue[]> }>("/api/v1/studio/translate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      cues: params.cues,
+      target_languages: params.targetLanguages,
+      source_language: params.sourceLanguage || undefined,
+      brand_terms: params.brandTerms ?? [],
+      pacing_match: params.pacingMatch ?? true,
+    }),
+  });
+}
+
+export async function fetchVoicePreviewUrl(params: {
+  voiceId: string;
+  language: string;
+  text?: string;
+  styleHint?: string;
+  qualityMode?: DubQualityMode;
+}): Promise<string> {
+  const response = await fetch(`${API_BASE}/api/v1/studio/voice-preview`, {
+    method: "POST",
+    credentials: "include",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      voice_id: params.voiceId,
+      language: params.language,
+      text: params.text ?? "",
+      style_hint: params.styleHint ?? "",
+      quality_mode: params.qualityMode ?? "studio",
+    }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await readError(response), response.status);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
 }

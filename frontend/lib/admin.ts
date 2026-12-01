@@ -946,3 +946,29 @@ export const approveRefund = (id: number, body: { note: string; refund_tx: strin
 export const rejectRefund = (id: number, note: string, reactivateAccount = false) =>
   call<AdminRefundRequest>(`/refunds/${id}/reject`, json("POST", { note, reactivate_account: reactivateAccount }));
 export const saveRefundRules = (rules: RefundRules) => call<RefundRules>("/refunds/rules", json("PUT", rules));
+
+export interface AdminAiConfig {
+  configured: boolean;
+  key_source: "none" | "env" | "admin_panel";
+  transcribe_model: string;
+  translate_model: string;
+  tts_model: string;
+  tts_lite_model: string;
+  vocal_split_enabled: boolean;
+}
+
+export interface AdminAiConfigUpdate {
+  gemini_api_key?: string | null;
+  clear_api_key?: boolean;
+  transcribe_model?: string;
+  translate_model?: string;
+  tts_model?: string;
+  tts_lite_model?: string;
+  vocal_split_enabled?: boolean;
+}
+
+export const getAiConfig = () => call<AdminAiConfig>("/ai/config");
+export const updateAiConfig = (patch: AdminAiConfigUpdate) =>
+  call<AdminAiConfig>("/ai/config", json("PUT", patch));
+export const testAiConfig = () =>
+  call<{ ok: boolean; sample_bytes: number; message: string }>("/ai/test", { method: "POST" });

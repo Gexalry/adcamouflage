@@ -244,6 +244,44 @@ KNOWLEDGE_TOPICS: list[KnowledgeTopic] = [
         ],
     ),
     KnowledgeTopic(
+        id="captions_dubbing",
+        keywords=[
+            "caption",
+            "captions",
+            "subtitle",
+            "subtitles",
+            "dub",
+            "dubbing",
+            "voiceover",
+            "voice",
+            "translate",
+            "translation",
+            "arabic",
+            "darija",
+            "hormozi",
+            "safe zone",
+            "srt",
+        ],
+        answer=(
+            "### Step 03 · Auto-Captions, Translation & AI Voiceover\n"
+            "- **Auto-Captions & Viral Styles (All Plans)**:\n"
+            "  - Click **Generate Captions** from your uploaded video or paste/upload an `.srt` file.\n"
+            "  - Pick high-converting styles (**Hormozi Punch**, **Creator Pop**, **UGC Pill Box**, **Offer Bar**, **Minimal Clean**) with full right-to-left Arabic shaping & **TikTok/Reels/Shorts Safe-Zone guides**.\n"
+            "  - Edit every word live or translate into **13+ markets & Arabic dialects** before rendering.\n"
+            "- **AI Voiceover Swapper & Multi-Market Dubbing (Pro & Max)**:\n"
+            "  - Replace spoken narration with native voices (**Match Original Tone**, or preview any Studio Voice live), keep your background music & sound effects intact, and export up to **5 country versions in one batch**."
+        ),
+        follow_up_question=(
+            "Are you setting up **Auto-Captions**, translating into a new language/dialect, or dubbing your creative across multiple markets?"
+        ),
+        suggestions=[
+            "Which Arabic dialects & languages are supported?",
+            "How do I get started in the workspace?",
+            "How do tokens, free generations & refunds work?",
+            "Still didn't solve my issue",
+        ],
+    ),
+    KnowledgeTopic(
         id="tokens_billing",
         keywords=[
             "token",

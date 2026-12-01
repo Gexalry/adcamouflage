@@ -69,6 +69,16 @@ def validate_plan_platform(options: MutationOptions, locked: list[str]) -> None:
         )
 
 
+def validate_plan_dubbing(options: MutationOptions, locked: list[str]) -> None:
+    """Reject AI dubbing requests when multi-market growth capabilities are locked on Starter."""
+
+    if "multi_platform" in locked and options.dubbing.enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="AI Voiceover & Multi-Market Dubbing is unlocked on Pro and Max plans. Auto-Captions remain enabled on your plan.",
+        )
+
+
 def enforce_plan_features(options: MutationOptions, locked: list[str]) -> list[str]:
     """Switch off every option a locked feature covers; return the ones that were on."""
 

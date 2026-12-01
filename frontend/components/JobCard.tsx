@@ -91,6 +91,11 @@ export function JobCard({ asset, onCancel }: JobCardProps) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-black dark:text-slate-100">
                   {asset.original_filename}
+                  {asset.target_language ? (
+                    <span className="ml-1.5 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-300">
+                      {asset.target_language}
+                    </span>
+                  ) : null}
                   {asset.variants_total > 1 ? (
                     <span className="ml-1.5 font-mono text-[11px] text-meta-600 dark:text-meta-300">
                       v{asset.variant_index + 1}

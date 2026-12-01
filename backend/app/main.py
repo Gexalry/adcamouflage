@@ -45,7 +45,7 @@ from .site_content import public_router as site_content_router
 from .ffmpeg import ffmpeg_available, ffmpeg_version
 from .mutator import IMAGE_CONTAINERS, VIDEO_CONTAINERS
 from .app_settings import currency
-from .plan_features import enforce_plan_features, locked_features, validate_plan_platform
+from .plan_features import enforce_plan_features, locked_features, validate_plan_dubbing, validate_plan_platform
 from .teams import billing_account
 from .teams import router as team_router
 from .tokens import (
@@ -80,6 +80,7 @@ from .schemas import (
 from .security import require_api_key, sign_download, verify_download
 from .storage import StorageError, classify, display_filename, get_store, resolve_within, sanitize_filename
 from .subscription_routes import router as subscription_router
+from .studio_routes import admin_ai_router, studio_router
 from .support_routes import admin_router as support_admin_router
 from .support_routes import user_router as support_user_router
 
@@ -152,6 +153,8 @@ app.include_router(email_router)
 app.include_router(group_email_router)
 app.include_router(group_email_public_router)
 app.include_router(telegram_approve_router)
+app.include_router(studio_router)
+app.include_router(admin_ai_router)
 app.include_router(support_user_router)
 app.include_router(support_admin_router)
 
@@ -339,16 +342,28 @@ async def create_batch(
     # enforced here, so a direct API call cannot bypass plan restrictions.
     locked = locked_features(db, user)
     validate_plan_platform(resolved, locked)
+    validate_plan_dubbing(resolved, locked)
     dropped = enforce_plan_features(resolved, locked)
     if dropped:
         logger.info("Batch for user %s: plan-locked options turned off: %s", user.id, ", ".join(dropped))
 
     # Checked before anything is written, so a user over their plan (or
     # without a subscription) never leaves files on disk. Every file counts
-    # once per variant; token accounts are charged for the accepted ones below.
-    # A seated team member is checked and charged on the team owner's plan.
+    # once per variant (and per target dub language on video clips); token
+    # accounts are charged for the accepted ones below.
+    dub_langs = (
+        resolved.dubbing.target_languages
+        if resolved.dubbing.enabled and resolved.dubbing.target_languages
+        else []
+    )
+    planned_units = 0
+    for f in files:
+        kind_hint = classify(sanitize_filename(f.filename or "asset"), f.content_type)
+        lang_mult = len(dub_langs) if (dub_langs and kind_hint is AssetKind.VIDEO) else 1
+        planned_units += lang_mult * max(1, resolved.variants)
+
     payer = billing_account(db, user)
-    refusal = check_billing(db, payer, len(files), resolved.variants)
+    refusal = check_billing(db, payer, max(1, planned_units), 1)
     if refusal:
         log_activity(db, user.id, "blocked", refusal)
         raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=refusal)
@@ -423,18 +438,25 @@ async def create_batch(
             continue
         stored.append(destination)
 
-        for variant_index in range(resolved.variants):
-            job = AssetJob(
-                id=asset_id if variant_index == 0 else new_id("asset"),
-                batch_id=batch.id,
-                original_filename=original,
-                stored_filename=stored_name,
-                kind=kind,
-                size_bytes=size,
-                variant_index=variant_index,
-                variants_total=resolved.variants,
-            )
-            accepted.append(job)
+        target_langs: list[str | None] = (
+            list(dub_langs) if (dub_langs and kind is AssetKind.VIDEO) else [None]
+        )
+        first_job = True
+        for lang_code in target_langs:
+            for variant_index in range(resolved.variants):
+                job = AssetJob(
+                    id=asset_id if first_job else new_id("asset"),
+                    batch_id=batch.id,
+                    original_filename=original,
+                    stored_filename=stored_name,
+                    kind=kind,
+                    size_bytes=size,
+                    variant_index=variant_index,
+                    variants_total=resolved.variants,
+                    target_language=lang_code,
+                )
+                first_job = False
+                accepted.append(job)
 
     if not accepted:
         raise HTTPException(
@@ -627,13 +649,14 @@ async def cancel(asset_id: str, user: User = Depends(require_studio_user)) -> di
 def _output_stem(asset: AssetJob) -> str:
     """The uploaded file's name with "flow" added: ``clip.mp4`` gives ``clipflow``.
 
-    A file rendered as several copies also carries its copy number
-    (``clipflow_v2``), otherwise every copy would be saved under the same name.
+    Multi-language dubbing adds the market tag (``clipflow_ar-SA``) and multiple
+    variants add the copy index (``clipflow_ar-SA_v2``).
     """
 
     stem = Path(asset.original_filename).stem or "asset"
+    lang_tag = f"_{asset.target_language}" if asset.target_language else ""
     marker = f"_v{asset.variant_index + 1}" if asset.variants_total > 1 else ""
-    return f"{stem}flow{marker}"
+    return f"{stem}flow{lang_tag}{marker}"
 
 
 def _output_filename(asset: AssetJob) -> str:

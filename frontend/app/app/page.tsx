@@ -10,6 +10,7 @@ import {
   Crown,
   Eye,
   Film,
+  Globe,
   Lightbulb,
   Lock,
   Megaphone,
@@ -17,6 +18,7 @@ import {
   Radar,
   Rocket,
   Sparkles,
+  Subtitles,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -32,6 +34,7 @@ import SupportBotWidget from "@/components/help/SupportBotWidget";
 import WorkspaceCaseStudySection from "@/components/help/WorkspaceCaseStudySection";
 import WorkspaceTutorialSection from "@/components/help/WorkspaceTutorialSection";
 import FirstRenderTrialModal from "@/components/FirstRenderTrialModal";
+import LocalizationPanel from "@/components/LocalizationPanel";
 import OverlayPanel, { createOverlayLayer } from "@/components/OverlayPanel";
 import OverlayPreview from "@/components/OverlayPreview";
 import PosterPicker from "@/components/PosterPicker";
@@ -117,6 +120,35 @@ const DEFAULT_OPTIONS: MutationOptions = {
   },
   overlays: [],
   poster: { enabled: false, timestamp: 0 },
+  captions: {
+    enabled: false,
+    template: "hormozi",
+    language: "original",
+    position: "bottom_safe",
+    y_percent: 74,
+    font_scale: 1,
+    highlight_color: "#FACC15",
+    text_color: "#FFFFFF",
+    box_color: "#090D16",
+    uppercase: true,
+    max_words_per_line: 3,
+    rtl: null,
+    cues: [],
+  },
+  dubbing: {
+    enabled: false,
+    target_languages: [],
+    voice_id: "match_original",
+    quality_mode: "studio",
+    keep_background_audio: true,
+    background_volume: 0.75,
+    ducking_strength: 0.65,
+    match_timing: true,
+    speaker_style_hint: "",
+    sync_captions_to_dub: true,
+    brand_terms: [],
+    translated_scripts: {},
+  },
   quality: "auto",
   keep_resolution: false,
   upscale_to: null,
@@ -133,9 +165,9 @@ const STEPS = [
   },
   {
     id: "overlay",
-    label: "Overlay",
-    title: "Overlay & poster",
-    hint: "Add up to 6 logos or badges and choose the cover frame. Both are optional.",
+    label: "Studio & Overlay",
+    title: "Captions, Dubbing & Overlay",
+    hint: "Add word-synced captions (RTL Arabic included), dub voices across up to 5 markets, and add brand logos or cover frames — all optional.",
   },
   {
     id: "run",
@@ -180,6 +212,8 @@ export default function WorkspacePage() {
   const [activationGuideDismissed, setActivationGuideDismissed] = useState(false);
   const [firstRenderOpen, setFirstRenderOpen] = useState(false);
   const [firstRenderCompleted, setFirstRenderCompleted] = useState(1);
+  const [studioTab, setStudioTab] = useState<"captions" | "dubbing" | "overlay">("captions");
+  const [seekSignal, setSeekSignal] = useState<{ seconds: number; nonce: number } | null>(null);
 
   const currentStepId = STEPS[step].id as HelpStepId;
 
@@ -643,8 +677,11 @@ export default function WorkspacePage() {
         if (bad >= 0) return `${prefix}range ${bad + 1} ends before it starts.`;
       }
     }
+    if (options.dubbing.enabled && options.dubbing.target_languages.length === 0) {
+      return "AI Voiceover & Dubbing is switched on — select at least 1 target language in Studio, or switch it off.";
+    }
     return null;
-  }, [overlayLayers]);
+  }, [options.dubbing.enabled, options.dubbing.target_languages.length, overlayLayers]);
 
   const outputsReady = batch?.completed ?? 0;
   const engineBlocked = Boolean(health) && !health?.ffmpeg;
@@ -669,9 +706,15 @@ export default function WorkspacePage() {
   const exhaustedTrial = Boolean(paywalled && !billing?.subscription && (billing?.batches_total ?? 0) > 0);
   const perGeneration = billing?.subscription?.tokens_per_generation ?? 0;
   const usableTokens = billing?.balance.usable_tokens ?? user?.tokens_usable ?? 0;
-  const generations = files.length * Math.max(1, options.variants);
+  const dubLangCount =
+    options.dubbing.enabled && options.dubbing.target_languages.length > 0
+      ? options.dubbing.target_languages.length
+      : 1;
+  const perVariantOutputs =
+    queuedVideos.length * dubLangCount + (files.length - queuedVideos.length);
+  const generations = Math.max(0, perVariantOutputs) * Math.max(1, options.variants);
   const maxVariantsForFiles =
-    files.length > 0 ? Math.max(1, Math.floor(maxGenerations / files.length)) : maxGenerations;
+    perVariantOutputs > 0 ? Math.max(1, Math.floor(maxGenerations / perVariantOutputs)) : maxGenerations;
   const overMaximum = files.length > 0 && generations > maxGenerations;
   const batchCost = perGeneration * generations;
   const shortOfTokens = tokenMode && !paywalled && !inFreeTrial && perGeneration > 0 && batchCost > usableTokens;
@@ -1134,30 +1177,100 @@ export default function WorkspacePage() {
 
                 {step === 2 ? (
                   <div className="grid gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-                    <div data-tour="overlay.logo" className="min-w-0">
-                      <CmsSection k="workspace.overlayTool" label="Brand overlay tool" as="div" className="min-w-0">
-                        <p className="label mb-3 flex items-center gap-1.5">
-                          <ImagePlus className="h-3.5 w-3.5" aria-hidden />
-                          Brand overlay · optional
-                        </p>
-                        <OverlayPanel
-                          layers={overlayLayers}
-                          onChange={setOverlayLayers}
+                    <div data-tour="overlay.logo" className="min-w-0 space-y-5">
+                      <div className="flex flex-wrap gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.02] p-1.5 dark:border-white/10 dark:bg-white/[0.03]">
+                        <button
+                          type="button"
+                          onClick={() => setStudioTab("captions")}
+                          className={clsx(
+                            "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
+                            studioTab === "captions"
+                              ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
+                              : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
+                          )}
+                        >
+                          <Subtitles className="h-3.5 w-3.5 text-meta-500" aria-hidden />
+                          Auto-Captions
+                          {options.captions.enabled ? (
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+                          ) : null}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStudioTab("dubbing")}
+                          className={clsx(
+                            "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
+                            studioTab === "dubbing"
+                              ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
+                              : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
+                          )}
+                        >
+                          <Globe className="h-3.5 w-3.5 text-meta-500" aria-hidden />
+                          AI Dubbing
+                          {options.dubbing.enabled ? (
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+                          ) : null}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStudioTab("overlay")}
+                          className={clsx(
+                            "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
+                            studioTab === "overlay"
+                              ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
+                              : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
+                          )}
+                        >
+                          <ImagePlus className="h-3.5 w-3.5 text-meta-500" aria-hidden />
+                          Brand Logo
+                          {overlayLayers.some((l) => l.image) ? (
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+                          ) : null}
+                        </button>
+                      </div>
+
+                      {studioTab === "overlay" ? (
+                        <CmsSection k="workspace.overlayTool" label="Brand overlay tool" as="div" className="min-w-0">
+                          <p className="label mb-3 flex items-center gap-1.5">
+                            <ImagePlus className="h-3.5 w-3.5" aria-hidden />
+                            Brand overlay · optional
+                          </p>
+                          <OverlayPanel
+                            layers={overlayLayers}
+                            onChange={setOverlayLayers}
+                            disabled={uploading}
+                          />
+                        </CmsSection>
+                      ) : (
+                        <LocalizationPanel
+                          mode={studioTab}
+                          captions={options.captions}
+                          dubbing={options.dubbing}
+                          onChangeCaptions={(captions) => setOptions((curr) => ({ ...curr, captions }))}
+                          onChangeDubbing={(dubbing) => setOptions((curr) => ({ ...curr, dubbing }))}
+                          firstVideo={firstVideo}
+                          onSeekPreview={(seconds) => setSeekSignal({ seconds, nonce: Date.now() })}
+                          dubLocked={(billing?.locked_features ?? []).includes("multi_platform")}
                           disabled={uploading}
                         />
-                      </CmsSection>
+                      )}
                     </div>
                     <div className="min-w-0 space-y-8 border-t border-black/[0.07] pt-6 dark:border-white/10 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
                     <CmsSection k="workspace.overlayPreview" label="Overlay preview" as="div" className="min-w-0">
                       <p className="label mb-3 flex items-center gap-1.5">
                         <Eye className="h-3.5 w-3.5" aria-hidden />
-                        Preview · placement &amp; timing
+                        Live Studio Preview · safe zones, captions &amp; logos
                       </p>
                       <OverlayPreview
                         layers={overlayLayers}
                         onChange={setOverlayLayers}
                         videos={queuedVideos}
                         disabled={uploading}
+                        captions={options.captions}
+                        seekSignal={seekSignal}
+                        onChangeCaptions={(patch) =>
+                          setOptions((curr) => ({ ...curr, captions: { ...curr.captions, ...patch } }))
+                        }
                       />
                     </CmsSection>
                     <div data-tour="overlay.poster" className="min-w-0">
@@ -1204,9 +1317,12 @@ export default function WorkspacePage() {
                         ) : (
                           <>
                             <Rocket className="h-4 w-4" aria-hidden />
-                            Render variations on {files.length || "0"} asset
-                            {files.length === 1 ? "" : "s"}
-                            {options.variants > 1 ? ` × ${options.variants} variants` : ""}
+                            Render {generations || files.length || "0"} {generations === 1 ? "output" : "outputs"}
+                            {options.dubbing.enabled && options.dubbing.target_languages.length > 0
+                              ? ` (${options.dubbing.target_languages.length} market${options.dubbing.target_languages.length === 1 ? "" : "s"})`
+                              : options.variants > 1
+                                ? ` · ${options.variants} variants`
+                                : ""}
                           </>
                         )}
                       </button>

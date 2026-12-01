@@ -33,11 +33,14 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import audio_split, localize_ai
+from .captions import FONTS_DIR, build_ass_subtitles, escape_ffmpeg_filter_value
 from .config import settings
-from .ffmpeg import MediaError, MediaInfo, describe_ffmpeg_exit, open_ffmpeg_writer, probe, run_ffmpeg
+from .ffmpeg import AudioStream, MediaError, MediaInfo, describe_ffmpeg_exit, open_ffmpeg_writer, probe, run_ffmpeg
 from .schemas import (
     QUALITY_TIER_CRF,
     AssetKind,
+    CaptionCue,
     MutationOptions,
     OverlayMode,
     OverlaySettings,
@@ -1032,7 +1035,14 @@ def metadata_strip_args() -> list[str]:
     ]
 
 
-def _codec_args(container: str, plan: MutationPlan, info: MediaInfo) -> list[str]:
+def _codec_args(
+    container: str,
+    plan: MutationPlan,
+    info: MediaInfo,
+    *,
+    has_audio_override: bool | None = None,
+) -> list[str]:
+    encode_audio = info.has_audio if has_audio_override is None else has_audio_override
     if container == "webm":
         args = [
             "-c:v",
@@ -1048,7 +1058,7 @@ def _codec_args(container: str, plan: MutationPlan, info: MediaInfo) -> list[str
         ]
         if plan.macroblock_aq_variance:
             args += ["-aq-mode", str(plan.aq_mode)]
-        if info.has_audio:
+        if encode_audio:
             args += ["-c:a", "libopus", "-b:a", "128k"]
         return args
 
@@ -1092,8 +1102,9 @@ def _codec_args(container: str, plan: MutationPlan, info: MediaInfo) -> list[str
             "-color_range",
             "tv",
         ]
-    if info.has_audio:
-        args += ["-c:a", "aac", "-b:a", "160k", "-ar", str(info.audio.sample_rate or 44100)]
+    if encode_audio:
+        sample_rate = (info.audio.sample_rate if info.audio else None) or 44100
+        args += ["-c:a", "aac", "-b:a", "160k", "-ar", str(sample_rate)]
     if container in {"mp4", "mov"}:
         movflags = "+faststart+write_colr" if plan.authentic_atom_spoof else "+faststart"
         args += ["-movflags", movflags]
@@ -1431,6 +1442,7 @@ def mutate_video(
     rng: random.Random,
     on_progress: ProgressCallback | None = None,
     work_dir: Path | None = None,
+    target_language: str | None = None,
 ) -> MutationReport:
     info = probe(source)
     if not info.has_video:
@@ -1460,9 +1472,118 @@ def mutate_video(
 
     applied: list[str] = []
     scratch: Path | None = None
+    dub_wav: Path | None = None
+    raw_dub_wav: Path | None = None
+    ass_path: Path | None = None
     render_source = source
+    neural_bg_used = False
 
     try:
+        effective_duration = max(info.duration - plan.trim_head - plan.trim_tail, 0.1)
+        dub_cfg = options.dubbing
+        cap_cfg = options.captions
+        active_dub_lang = target_language or (
+            dub_cfg.target_languages[0] if dub_cfg.enabled and dub_cfg.target_languages else None
+        )
+        run_dubbing = bool(dub_cfg.enabled and active_dub_lang)
+
+        active_cues: list[CaptionCue] = list(cap_cfg.cues)
+        speaker_profile: dict[str, Any] | None = None
+
+        # Pre-edited translated script takes priority over re-translating or re-transcribing.
+        if run_dubbing and active_dub_lang and dub_cfg.translated_scripts.get(active_dub_lang):
+            dub_source_cues = list(dub_cfg.translated_scripts[active_dub_lang])
+        elif run_dubbing or (cap_cfg.enabled and not active_cues):
+            if not active_cues:
+                if not info.has_audio:
+                    raise MutationError(
+                        "Upload or generate captions first — this video has no audio track to transcribe."
+                    )
+                if on_progress:
+                    on_progress(0.05, "transcribing")
+                try:
+                    asr = localize_ai.transcribe_media(
+                        source,
+                        work_dir,
+                        language_hint=cap_cfg.language,
+                        max_words_per_cue=cap_cfg.max_words_per_line,
+                        brand_terms=dub_cfg.brand_terms,
+                    )
+                except localize_ai.LocalizationError as exc:
+                    raise MutationError(str(exc)) from exc
+                active_cues = [CaptionCue.model_validate(item) for item in asr.get("cues") or []]
+                speaker_profile = asr.get("speaker_profile")
+            if run_dubbing and active_dub_lang:
+                try:
+                    dub_source_cues = localize_ai.translate_cues(
+                        active_cues,
+                        active_dub_lang,
+                        source_language=cap_cfg.language,
+                        brand_terms=dub_cfg.brand_terms,
+                        pacing_match=True,
+                    )
+                except localize_ai.LocalizationError as exc:
+                    raise MutationError(str(exc)) from exc
+            else:
+                dub_source_cues = []
+        else:
+            dub_source_cues = []
+
+        if run_dubbing and active_dub_lang:
+            if on_progress:
+                on_progress(0.14, "voice-dubbing")
+            raw_dub_wav = work_dir / f"{target.stem}.dub.raw.wav"
+            mixed_dub_wav = work_dir / f"{target.stem}.dub.mix.wav"
+            try:
+                aligned_cues = localize_ai.synthesize_dub_track(
+                    dub_source_cues,
+                    active_dub_lang,
+                    dub_cfg,
+                    raw_dub_wav,
+                    work_dir,
+                    total_duration=effective_duration,
+                    detected_profile=speaker_profile,
+                )
+            except localize_ai.LocalizationError as exc:
+                raise MutationError(str(exc)) from exc
+            if on_progress:
+                on_progress(0.24, "audio-mix")
+            neural_bg_used = audio_split.mix_dub_with_background(
+                raw_dub_wav,
+                mixed_dub_wav,
+                source_media=source if info.has_audio else None,
+                keep_background=dub_cfg.keep_background_audio,
+                background_volume=dub_cfg.background_volume,
+                ducking_strength=dub_cfg.ducking_strength,
+                trim_head=plan.trim_head,
+                duration=effective_duration,
+            )
+            raw_dub_wav.unlink(missing_ok=True)
+            dub_wav = mixed_dub_wav
+            if cap_cfg.enabled and dub_cfg.sync_captions_to_dub:
+                active_cues = aligned_cues
+                cap_cfg = cap_cfg.model_copy(update={"language": active_dub_lang, "rtl": None})
+            applied.append(f"AI voiceover localized to {active_dub_lang}")
+            if dub_cfg.keep_background_audio and info.has_audio:
+                applied.append(
+                    "original music & ambient bed preserved"
+                    + (" (studio vocal isolation)" if neural_bg_used else " (adaptive ducking)")
+                )
+
+        if cap_cfg.enabled and active_cues:
+            caption_trim = 0.0 if (dub_wav is not None and dub_cfg.sync_captions_to_dub) else plan.trim_head
+            ass_text = build_ass_subtitles(
+                active_cues,
+                plan.out_width or video.width,
+                plan.out_height or video.height,
+                cap_cfg,
+                trim_head=caption_trim,
+                total_duration=effective_duration,
+            )
+            ass_path = work_dir / f"{target.stem}.captions.ass"
+            ass_path.write_text(ass_text, encoding="utf-8")
+            applied.append(f"{cap_cfg.template.value.replace('_', ' ')} captions burned ({len(active_cues)} cues)")
+
         if plan.deep_scramble:
             scratch = work_dir / f"{target.stem}.scramble.mp4"
             _deep_scramble_video(
@@ -1470,26 +1591,45 @@ def mutate_video(
                 scratch,
                 plan,
                 info,
-                (lambda fraction, _stage: on_progress(fraction * 0.55, "deep-scramble")) if on_progress else None,
+                (lambda fraction, _stage: on_progress(0.25 + fraction * 0.35, "deep-scramble")) if on_progress else None,
             )
             render_source = scratch
             applied.append("opencv deep frame scramble")
 
         pre_filters, post_filters = build_video_filter_stages(plan, info)
-        audio_filters = build_audio_filters(plan, info)
+        if ass_path is not None:
+            ass_filter = (
+                f"ass='{escape_ffmpeg_filter_value(ass_path)}'"
+                f":fontsdir='{escape_ffmpeg_filter_value(FONTS_DIR)}'"
+            )
+            insert_at = next((i for i, f in enumerate(post_filters) if f == "setsar=1"), len(post_filters))
+            post_filters.insert(insert_at, ass_filter)
+
+        audio_info = info
+        if dub_wav is not None:
+            audio_info = MediaInfo(
+                path=dub_wav,
+                duration=effective_duration,
+                size_bytes=dub_wav.stat().st_size,
+                format_name="wav",
+                video=info.video,
+                audio=AudioStream(index=0, codec="pcm_s16le", sample_rate=44100, channels=2),
+            )
+        audio_filters = build_audio_filters(plan, audio_info)
         overlays = resolve_overlay_images(options)
 
-        effective_duration = max(info.duration - plan.trim_head - plan.trim_tail, 0.1)
         seek: list[str] = ["-ss", f"{plan.trim_head:.3f}"] if plan.trim_head else []
-        take_audio_from_source = plan.deep_scramble and info.has_audio
+        take_audio_from_source = (dub_wav is None) and plan.deep_scramble and info.has_audio
+        has_output_audio = bool(dub_wav is not None or info.has_audio)
 
         encode_threads = _ffmpeg_encode_threads()
         decode_threads = _ffmpeg_decode_threads()
         filter_threads = _ffmpeg_filter_threads()
 
-        # Input options must precede the -i they apply to; -t is added after
-        # all -i inputs and -map flags as an output option so it bounds the
-        # muxed result rather than acting as an input duration on an overlay.
+        # Input order:
+        # 0 = main video stream (`render_source`)
+        # Optional 1 = audio stream (`dub_wav` OR original `source` when deep-scrambled)
+        # Subsequent inputs = static image overlays
         args: list[str] = [
             "-filter_threads",
             "1",
@@ -1501,15 +1641,20 @@ def mutate_video(
             "-i",
             str(render_source),
         ]
-        if take_audio_from_source:
-            # The scramble pass is video-only; pull audio from the original
-            # with -vn so ffmpeg never spawns a second video decoder pool.
+        audio_input_idx: int | None = None
+        first_overlay_input = 1
+        if dub_wav is not None:
+            args += ["-vn", "-threads", "1", "-i", str(dub_wav)]
+            audio_input_idx = 1
+            first_overlay_input = 2
+        elif take_audio_from_source:
             args += ["-vn", "-threads", "1", *seek, "-i", str(source)]
+            audio_input_idx = 1
+            first_overlay_input = 2
+        elif info.has_audio:
+            audio_input_idx = 0
 
         if overlays:
-            # Each overlay is a single-frame image; overlay=...:eof_action=repeat
-            # holds it for the full video without looping and re-scaling 25x/s.
-            first_overlay_input = 2 if take_audio_from_source else 1
             for _layer, overlay_path in overlays:
                 args += ["-threads", "1", "-i", str(overlay_path)]
             graph = build_multi_overlay_filtergraph(
@@ -1529,20 +1674,18 @@ def mutate_video(
             if video_filters:
                 args += ["-vf", ",".join(video_filters)]
 
-        if take_audio_from_source:
-            args += ["-map", "1:a:0?"]
-        elif info.has_audio:
-            args += ["-map", "0:a:0?"]
+        if audio_input_idx is not None:
+            args += ["-map", f"{audio_input_idx}:a:0?"]
 
         if plan.trim_head or plan.trim_tail:
             args += ["-t", f"{effective_duration:.3f}"]
 
-        if audio_filters and info.has_audio:
+        if audio_filters and has_output_audio:
             args += ["-af", ",".join(audio_filters)]
-        elif not info.has_audio:
+        elif not has_output_audio:
             args += ["-an"]
 
-        codec_args = _codec_args(container, plan, info)
+        codec_args = _codec_args(container, plan, info, has_audio_override=has_output_audio)
         args += codec_args
         video_codec = codec_args[codec_args.index("-c:v") + 1] if "-c:v" in codec_args else ""
         if options.strip_metadata:
@@ -1553,11 +1696,11 @@ def mutate_video(
         if options.strip_metadata:
             args += metadata_strip_args()
         args += ["-map_metadata:s:v", "-1"]
-        if info.has_audio:
+        if has_output_audio:
             args += ["-map_metadata:s:a", "-1"]
         args.append(str(target))
 
-        base = 0.55 if plan.deep_scramble else 0.0
+        base = 0.60 if plan.deep_scramble else (0.25 if dub_wav is not None else 0.0)
         span = 1.0 - base
 
         def report(fraction: float, stage: str) -> None:
@@ -1571,8 +1714,9 @@ def mutate_video(
             stage="encoding",
         )
     finally:
-        if scratch and scratch.exists():
-            scratch.unlink(missing_ok=True)
+        for temp_path in (scratch, dub_wav, raw_dub_wav, ass_path):
+            if temp_path and temp_path.exists():
+                temp_path.unlink(missing_ok=True)
 
     if not target.exists() or target.stat().st_size == 0:
         raise MutationError("the encoder produced an empty file")
@@ -1616,15 +1760,15 @@ def mutate_video(
         applied.append("horizontal mirror")
     if plan.trim_head or plan.trim_tail:
         applied.append(f"temporal trim -{plan.trim_head:.2f}s / -{plan.trim_tail:.2f}s")
-    if info.has_audio and not math.isclose(plan.pitch_ratio, 1.0, abs_tol=1e-4):
+    if has_output_audio and not math.isclose(plan.pitch_ratio, 1.0, abs_tol=1e-4):
         applied.append(f"audio pitch shifted x{plan.pitch_ratio:.4f} (ASR desync)")
-    if info.has_audio and not math.isclose(plan.tempo_ratio, 1.0, abs_tol=1e-4):
+    if has_output_audio and not math.isclose(plan.tempo_ratio, 1.0, abs_tol=1e-4):
         applied.append(f"audio tempo x{plan.tempo_ratio:.4f}")
-    if info.has_audio and plan.audio_allpass_phase:
+    if has_output_audio and plan.audio_allpass_phase:
         applied.append("4-stage biquad all-pass audio phase dispersion")
-    if info.has_audio and plan.formant_pitch_lfo:
+    if has_output_audio and plan.formant_pitch_lfo:
         applied.append(f"formant-locked micro-pitch LFO ({plan.vibrato_hz:.2f}Hz)")
-    if info.has_audio and plan.psychoacoustic_rir:
+    if has_output_audio and plan.psychoacoustic_rir:
         d1, d2 = plan.rir_delays_ms
         applied.append(f"psychoacoustic micro-RIR early reflections ({d1}ms/{d2}ms)")
     for layer, _ in overlays:
@@ -1655,6 +1799,7 @@ def mutate_video(
         "output_fps": plan.fps or video.fps,
         "duration": round(effective_duration, 3),
         "seed": plan.seed,
+        **({"target_language": active_dub_lang} if run_dubbing and active_dub_lang else {}),
     }
     metrics.update(perceptual_delta(source, target, AssetKind.VIDEO))
     metrics["residual_tags"] = sorted(
@@ -1865,6 +2010,7 @@ def mutate(
     *,
     seed: int | None = None,
     on_progress: ProgressCallback | None = None,
+    target_language: str | None = None,
 ) -> MutationReport:
     """Mutate ``source`` into ``target``; raises :class:`MutationError` on failure."""
 
@@ -1879,7 +2025,14 @@ def mutate(
 
     try:
         if kind is AssetKind.VIDEO:
-            return mutate_video(source, target, options, rng=rng, on_progress=on_progress)
+            return mutate_video(
+                source,
+                target,
+                options,
+                rng=rng,
+                on_progress=on_progress,
+                target_language=target_language,
+            )
         return mutate_image(source, target, options, rng=rng, on_progress=on_progress)
     except MediaError as exc:
         raise MutationError(str(exc)) from exc

@@ -131,6 +131,7 @@ def run_asset_job(asset_id: str, task_id: str | None = None) -> dict[str, object
             options,
             seed=seed,
             on_progress=_ProgressThrottle(asset_id),
+            target_language=asset.target_language,
         )
     except SoftTimeLimitExceeded:
         _fail(

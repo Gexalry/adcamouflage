@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -196,6 +197,123 @@ class PosterSettings(BaseModel):
     timestamp: float = Field(default=0.0, ge=0, le=86_400)
 
 
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+class CaptionTemplate(str, Enum):
+    """Direct-response subtitle presets rendered with libass + HarfBuzz."""
+
+    HORMOZI = "hormozi"
+    VIRAL_POP = "viral_pop"
+    UGC_PILL = "ugc_pill"
+    BOLD_HOOK = "bold_hook"
+    MINIMAL_PRO = "minimal_pro"
+
+
+class CaptionPosition(str, Enum):
+    """Vertical placement zone for burned-in subtitles."""
+
+    BOTTOM_SAFE = "bottom_safe"
+    CENTER = "center"
+    TOP_SAFE = "top_safe"
+    CUSTOM = "custom"
+
+
+class CaptionWord(BaseModel):
+    """Single word timing inside a caption cue."""
+
+    text: str = Field(min_length=1, max_length=120)
+    start: float = Field(ge=0.0, le=86_400)
+    end: float = Field(ge=0.0, le=86_400)
+    speaker: str | None = Field(default=None, max_length=32)
+
+    @model_validator(mode="after")
+    def _order_times(self) -> "CaptionWord":
+        if self.end < self.start:
+            self.end = self.start
+        return self
+
+
+class CaptionCue(BaseModel):
+    """One timed subtitle block with optional word-by-word karaoke timings."""
+
+    id: str = Field(default_factory=lambda: new_id("cue"), max_length=64)
+    start: float = Field(ge=0.0, le=86_400)
+    end: float = Field(ge=0.0, le=86_400)
+    text: str = Field(min_length=1, max_length=500)
+    speaker: str | None = Field(default=None, max_length=32)
+    words: list[CaptionWord] = Field(default_factory=list, max_length=80)
+
+    @model_validator(mode="after")
+    def _order_times(self) -> "CaptionCue":
+        if self.end <= self.start:
+            self.end = self.start + 0.15
+        return self
+
+
+class CaptionSettings(BaseModel):
+    """Studio caption styling and timed cue payload."""
+
+    enabled: bool = False
+    template: CaptionTemplate = CaptionTemplate.HORMOZI
+    language: str = Field(default="original", max_length=24)
+    position: CaptionPosition = CaptionPosition.BOTTOM_SAFE
+    # Vertical center as a percentage of frame height when position is CUSTOM.
+    y_percent: float = Field(default=74.0, ge=8.0, le=92.0)
+    font_scale: float = Field(default=1.0, ge=0.6, le=1.8)
+    highlight_color: str = "#FACC15"
+    text_color: str = "#FFFFFF"
+    box_color: str = "#090D16"
+    uppercase: bool = True
+    max_words_per_line: int = Field(default=3, ge=1, le=8)
+    # Explicit override; None infers RTL automatically from Arabic/Hebrew text.
+    rtl: bool | None = None
+    cues: list[CaptionCue] = Field(default_factory=list, max_length=600)
+
+    @field_validator("highlight_color", "text_color", "box_color")
+    @classmethod
+    def _check_hex_color(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not _HEX_COLOR_RE.match(cleaned):
+            raise ValueError(f"invalid hex color: {value!r}")
+        return cleaned.upper()
+
+
+class DubQualityMode(str, Enum):
+    """TTS engine quality selection."""
+
+    STUDIO = "studio"
+    FAST = "fast"
+
+
+class DubbingSettings(BaseModel):
+    """AI voiceover swapper & multi-market localization controls."""
+
+    enabled: bool = False
+    target_languages: list[str] = Field(default_factory=list, max_length=5)
+    voice_id: str = Field(default="match_original", max_length=120)
+    quality_mode: DubQualityMode = DubQualityMode.STUDIO
+    keep_background_audio: bool = True
+    background_volume: float = Field(default=0.75, ge=0.0, le=1.5)
+    ducking_strength: float = Field(default=0.65, ge=0.0, le=1.0)
+    match_timing: bool = True
+    speaker_style_hint: str = Field(default="", max_length=280)
+    sync_captions_to_dub: bool = True
+    brand_terms: list[str] = Field(default_factory=list, max_length=30)
+    # Optional pre-edited localized cues per target language code.
+    translated_scripts: dict[str, list[CaptionCue]] = Field(default_factory=dict)
+
+    @field_validator("target_languages")
+    @classmethod
+    def _dedupe_languages(cls, value: list[str]) -> list[str]:
+        out: list[str] = []
+        for entry in value:
+            code = (entry or "").strip()
+            if code and code not in out:
+                out.append(code[:24])
+        return out[:5]
+
+
 class MutationOptions(BaseModel):
     """User-facing knobs for a single batch."""
 
@@ -253,6 +371,10 @@ class MutationOptions(BaseModel):
 
     # Which source frame becomes the output's thumbnail/poster.
     poster: PosterSettings = Field(default_factory=PosterSettings)
+
+    # Studio auto-captions, styling and AI voiceover localization.
+    captions: CaptionSettings = Field(default_factory=CaptionSettings)
+    dubbing: DubbingSettings = Field(default_factory=DubbingSettings)
 
     # --- output fidelity (does not affect the camouflage layers) ----------
     # Named quality tier. AUTO leaves the engine's own rate-control untouched.
@@ -438,6 +560,7 @@ class AssetJob(BaseModel):
     stage: str = "queued"
     variant_index: int = 0
     variants_total: int = 1
+    target_language: str | None = None
     task_id: str | None = None
     output_filename: str | None = None
     output_size_bytes: int | None = None

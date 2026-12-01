@@ -1,11 +1,13 @@
 "use client";
 
 import clsx from "clsx";
-import { AlertTriangle, Eye, Move, Pause, Play, Snail } from "lucide-react";
+import { AlertTriangle, Eye, Move, Pause, Play, ShieldAlert, Snail, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { flashesPerSecond, flashPattern, overlayVisibleOnFrame } from "@/lib/overlayTiming";
-import type { OverlayLayer, OverlayPosition, OverlaySettings } from "@/lib/types";
+import type { CaptionCue, CaptionSettings, OverlayLayer, OverlayPosition, OverlaySettings } from "@/lib/types";
+
+type SafeZonePlatform = "off" | "tiktok" | "reels" | "shorts";
 
 interface OverlayPreviewProps {
   layers: OverlayLayer[];
@@ -13,6 +15,12 @@ interface OverlayPreviewProps {
   /** Queued videos; the preview shows one at its real shape, or a placeholder frame. */
   videos: File[];
   disabled?: boolean;
+  /** Live studio captions + position rendered over the video stage. */
+  captions?: CaptionSettings;
+  /** Triggered when clicking a caption cue timestamp on the left panel. */
+  seekSignal?: { seconds: number; nonce: number } | null;
+  /** Optional click callback for jumping caption Y coordinate. */
+  onChangeCaptions?: (patch: Partial<CaptionSettings>) => void;
 }
 
 // Placeholder frames when no video is queued, one per common ad shape.
@@ -91,9 +99,36 @@ function snapFps(raw: number): number {
   return Math.abs(nearest - raw) < 0.4 ? nearest : Math.round(raw * 100) / 100;
 }
 
-export function OverlayPreview({ layers, onChange, videos, disabled = false }: OverlayPreviewProps) {
+const ARABIC_RTL_RE = /[\u0600-\u06FF\u0750-\u077F\u0590-\u05FF]/;
+
+function captionVerticalPercent(captions?: CaptionSettings): number {
+  if (!captions) return 74;
+  if (captions.position === "center") return 50;
+  if (captions.position === "top_safe") return 18;
+  if (captions.position === "custom") return Math.max(8, Math.min(92, captions.y_percent || 74));
+  return 74;
+}
+
+function activeCueAtTime(cues: CaptionCue[] | undefined, t: number): CaptionCue | null {
+  if (!cues || cues.length === 0) return null;
+  return cues.find((c) => t >= c.start - 0.02 && t <= c.end + 0.02) ?? null;
+}
+
+export function OverlayPreview({
+  layers,
+  onChange,
+  videos,
+  disabled = false,
+  captions,
+  seekSignal,
+  onChangeCaptions,
+}: OverlayPreviewProps) {
   const [videoIndex, setVideoIndex] = useState(0);
   const [placeholder, setPlaceholder] = useState<(typeof PLACEHOLDERS)[number]>(PLACEHOLDER);
+  const [safeZone, setSafeZone] = useState<SafeZonePlatform>("off");
+  const [muted, setMuted] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const video = videos[Math.min(videoIndex, videos.length - 1)] ?? null;
   useEffect(() => {
     if (videoIndex >= videos.length) setVideoIndex(0);
@@ -169,7 +204,9 @@ export function OverlayPreview({ layers, onChange, videos, disabled = false }: O
 
     if (element && videoSrc) {
       element.playbackRate = rate;
-      element.currentTime = 0;
+      if (element.ended || (duration > 0 && element.currentTime >= duration - 0.05)) {
+        element.currentTime = 0;
+      }
       void element.play().catch(() => setPlaying(false));
 
       // Measure the clip's real frame rate from presented frames when the
@@ -204,6 +241,7 @@ export function OverlayPreview({ layers, onChange, videos, disabled = false }: O
       }
 
       const tick = () => {
+        setCurrentTime(element.currentTime);
         setFrame(Math.floor(element.currentTime * fpsRef.current + 0.001));
         if (element.ended) {
           stop();
@@ -223,11 +261,26 @@ export function OverlayPreview({ layers, onChange, videos, disabled = false }: O
         stop();
         return;
       }
+      setCurrentTime(seconds);
       setFrame(Math.floor(seconds * fpsRef.current));
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [slow, stop, videoSrc]);
+  }, [duration, slow, stop, videoSrc]);
+
+  useEffect(() => {
+    if (!seekSignal) return;
+    const t = Math.max(0, seekSignal.seconds);
+    setCurrentTime(t);
+    setFrame(Math.floor(t * fpsRef.current));
+    if (videoRef.current) {
+      try {
+        videoRef.current.currentTime = t;
+      } catch {
+        /* ignore seek before load */
+      }
+    }
+  }, [seekSignal]);
 
   // --- dragging ------------------------------------------------------------
   const W = dims.width;
@@ -288,20 +341,90 @@ export function OverlayPreview({ layers, onChange, videos, disabled = false }: O
   const anyFlash = active.some((layer) => flashPattern(layer.settings));
   const fastestFlash = active.reduce((max, layer) => Math.max(max, flashesPerSecond(layer.settings, fps) ?? 0), 0);
   const stripStart = Math.floor(frame / STRIP_FRAMES) * STRIP_FRAMES;
+  const showCaptionsPreview = Boolean(captions?.enabled);
+  const samplePreviewCue: CaptionCue = useMemo(
+    () => ({
+      id: "sample",
+      start: 0,
+      end: 3,
+      text:
+        captions?.language?.startsWith("ar")
+          ? "ضاعف مبيعاتك مع إعلانات احترافية"
+          : "STOP WASTING AD SPEND",
+    }),
+    [captions?.language],
+  );
+  const liveCue = useMemo(() => {
+    if (!showCaptionsPreview) return null;
+    if (captions?.cues && captions.cues.length > 0) {
+      return activeCueAtTime(captions.cues, currentTime) ?? captions.cues[0];
+    }
+    return samplePreviewCue;
+  }, [captions?.cues, currentTime, samplePreviewCue, showCaptionsPreview]);
 
-  if (active.length === 0) {
+  const liveRtl = useMemo(() => {
+    if (!captions) return false;
+    if (captions.rtl !== null && captions.rtl !== undefined) return Boolean(captions.rtl);
+    return captions.language.startsWith("ar") || ARABIC_RTL_RE.test(liveCue?.text ?? "");
+  }, [captions, liveCue?.text]);
+
+  if (active.length === 0 && !video && !showCaptionsPreview && safeZone === "off") {
     return (
-      <p className="flex items-start gap-2 rounded-lg border border-black/[0.08] dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.04] px-3 py-2.5 text-[11px] leading-relaxed text-ink-subtle dark:text-slate-400">
-        <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint dark:text-slate-500" aria-hidden />
-        Add a logo or badge on the left to place it on the frame and preview its timing here.
-      </p>
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="flex items-center gap-1 text-[11px] font-medium text-ink-subtle dark:text-slate-400">
+            <ShieldAlert className="h-3.5 w-3.5 text-meta-500" aria-hidden />
+            Safe-zone guide:
+          </span>
+          {(["off", "tiktok", "reels", "shorts"] as const).map((zone) => (
+            <button
+              key={zone}
+              type="button"
+              onClick={() => setSafeZone(zone)}
+              className={clsx(
+                "rounded-md border px-2 py-0.5 text-[10px] font-medium uppercase transition",
+                safeZone === zone
+                  ? "border-meta-500 bg-meta-500 text-white"
+                  : "border-black/10 text-ink-subtle hover:border-meta-500/50 dark:border-white/10 dark:text-slate-400",
+              )}
+            >
+              {zone === "off" ? "Off" : zone === "reels" ? "IG Reels" : zone === "shorts" ? "YT Shorts" : "TikTok"}
+            </button>
+          ))}
+        </div>
+        <p className="flex items-start gap-2 rounded-lg border border-black/[0.08] dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.04] px-3 py-2.5 text-[11px] leading-relaxed text-ink-subtle dark:text-slate-400">
+          <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint dark:text-slate-500" aria-hidden />
+          Add a video, switch on Auto-Captions, upload a brand logo, or toggle a Safe-Zone mask above to preview here.
+        </p>
+      </div>
     );
   }
 
   return (
     <div className="space-y-3">
-      {/* Which clip / shape to preview -------------------------------------- */}
+      {/* Safe-Zone UI Mask + Clip/Shape Toolbar ---------------------------- */}
       <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Safe zone guide">
+          <span className="mr-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint dark:text-slate-400">
+            <ShieldAlert className="h-3 w-3 text-meta-500" aria-hidden />
+            Safe zones
+          </span>
+          {(["off", "tiktok", "reels", "shorts"] as const).map((zone) => (
+            <button
+              key={zone}
+              type="button"
+              onClick={() => setSafeZone(zone)}
+              className={clsx(
+                "rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase transition",
+                safeZone === zone
+                  ? "border-meta-500 bg-meta-500 text-white"
+                  : "border-black/10 text-ink-subtle hover:border-meta-500/50 dark:border-white/10 dark:text-slate-400",
+              )}
+            >
+              {zone === "off" ? "Off" : zone === "reels" ? "IG Reels" : zone === "shorts" ? "YT Shorts" : "TikTok"}
+            </button>
+          ))}
+        </div>
         {videos.length > 1 ? (
           <label className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-ink-subtle dark:text-slate-400">
             Video
@@ -355,22 +478,28 @@ export function OverlayPreview({ layers, onChange, videos, disabled = false }: O
         }}
       >
         {videoSrc ? (
-          // The user's own clip, used only as a backdrop for placement.
+          // The user's own clip, used as a backdrop for placement & caption timing.
           <video
             ref={videoRef}
             src={videoSrc}
-            muted
+            muted={muted}
             playsInline
             preload="auto"
             className="absolute inset-0 h-full w-full object-fill"
             onLoadedMetadata={(event) => {
               const el = event.currentTarget;
               if (el.videoWidth && el.videoHeight) setDims({ width: el.videoWidth, height: el.videoHeight });
+              if (el.duration && Number.isFinite(el.duration)) setDuration(el.duration);
               try {
-                el.currentTime = Math.min(0.5, (el.duration || 1) / 2);
+                const startT = Math.min(0.5, (el.duration || 1) / 2);
+                el.currentTime = startT;
+                setCurrentTime(startT);
               } catch {
                 /* first frame is fine */
               }
+            }}
+            onTimeUpdate={(event) => {
+              setCurrentTime(event.currentTarget.currentTime);
             }}
           />
         ) : (
@@ -433,13 +562,146 @@ export function OverlayPreview({ layers, onChange, videos, disabled = false }: O
           );
         })}
 
-        <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-white/80">
-          {playing ? `frame ${frame}` : "drag to place"}
+        {/* Safe-zone platform UI dead-zone overlay */}
+        {safeZone !== "off" ? (
+          <div className="pointer-events-none absolute inset-0 z-10">
+            <div className="absolute inset-x-0 top-0 flex h-[11%] items-center justify-center border-b border-dashed border-amber-400/70 bg-amber-500/15">
+              <span className="rounded bg-black/65 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-amber-200">
+                Top UI Dead Zone
+              </span>
+            </div>
+            <div className="absolute right-0 top-[28%] flex h-[48%] w-[15%] items-center justify-center border-l border-dashed border-amber-400/70 bg-amber-500/15">
+              <div className="flex flex-col items-center gap-2 text-amber-200/80">
+                <span className="h-4 w-4 rounded-full border border-amber-300/60" />
+                <span className="h-4 w-4 rounded-full border border-amber-300/60" />
+                <span className="h-4 w-4 rounded-full border border-amber-300/60" />
+              </div>
+            </div>
+            <div className="absolute inset-x-0 bottom-0 flex h-[22%] items-center justify-center border-t border-dashed border-red-400/80 bg-red-500/20 pr-[15%]">
+              <span className="rounded bg-black/75 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-red-200">
+                {safeZone === "tiktok" ? "TikTok" : safeZone === "reels" ? "IG Reels" : "YT Shorts"} Caption &amp; CTA Blocked Zone
+              </span>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Live synchronized subtitle preview */}
+        {showCaptionsPreview && captions && liveCue ? (() => {
+          const words = liveCue.words && liveCue.words.length > 0
+            ? liveCue.words
+            : liveCue.text.split(/\s+/).filter(Boolean).map((w) => ({ text: w, start: liveCue.start, end: liveCue.end }));
+          const limit = Math.max(1, captions.max_words_per_line || 3);
+          const visibleWords = words.slice(0, limit);
+          const yPct = captionVerticalPercent(captions);
+          const isPill = captions.template === "ugc_pill";
+          const isHookBar = captions.template === "bold_hook";
+          const isMinimal = captions.template === "minimal_pro";
+          const scaleEm = Math.max(0.65, Math.min(1.6, captions.font_scale || 1));
+
+          return (
+            <div
+              dir={liveRtl ? "rtl" : "ltr"}
+              className="pointer-events-none absolute inset-x-[6%] z-20 flex -translate-y-1/2 justify-center text-center"
+              style={{ top: `${yPct}%` }}
+            >
+              <div
+                className={clsx(
+                  "inline-flex max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 leading-tight",
+                  isPill && "rounded-xl px-3 py-1.5 shadow-lg",
+                  isHookBar && "rounded-lg px-3 py-1.5 shadow-lg",
+                )}
+                style={{
+                  backgroundColor: isPill ? `${captions.box_color}D0` : isHookBar ? "#000000DC" : "transparent",
+                  fontSize: `${Math.round((W < H ? 15 : 17) * scaleEm)}px`,
+                  fontWeight: isMinimal ? 700 : 900,
+                }}
+              >
+                {visibleWords.map((w, idx) => {
+                  const displayWord =
+                    captions.uppercase && !liveRtl && !ARABIC_RTL_RE.test(w.text)
+                      ? w.text.toUpperCase()
+                      : w.text;
+                  const activeNow =
+                    captions.template === "hormozi" || captions.template === "viral_pop" || captions.template === "ugc_pill"
+                      ? currentTime >= w.start && currentTime <= w.end
+                        ? true
+                        : (!playing && idx === Math.min(1, visibleWords.length - 1))
+                      : false;
+                  const color = isHookBar
+                    ? captions.highlight_color
+                    : activeNow
+                      ? captions.highlight_color
+                      : captions.text_color;
+                  return (
+                    <span
+                      key={`${w.text}-${idx}`}
+                      className="inline-block transition-transform duration-75"
+                      style={{
+                        color,
+                        transform: activeNow && captions.template === "hormozi" && !liveRtl ? "scale(1.08)" : undefined,
+                        textShadow:
+                          isPill || isHookBar
+                            ? "0 1px 2px rgba(0,0,0,0.85)"
+                            : "-1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000, 0 3px 6px rgba(0,0,0,0.85)",
+                      }}
+                    >
+                      {displayWord}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })() : null}
+
+        <span className="pointer-events-none absolute right-2 top-2 z-20 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-white/80">
+          {playing ? `frame ${frame} · ${currentTime.toFixed(1)}s` : active.length ? "drag to place" : `${currentTime.toFixed(1)}s`}
         </span>
       </div>
       </div>
 
-      {/* Controls ------------------------------------------------------------ */}
+      {/* Controls & Scrub bar ------------------------------------------------ */}
+      {videoSrc && duration > 0 ? (
+        <div className="flex items-center gap-2">
+          <span className="w-10 font-mono text-[10px] tabular-nums text-ink-faint dark:text-slate-400">
+            {currentTime.toFixed(1)}s
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={duration}
+            step={0.05}
+            value={Math.min(currentTime, duration)}
+            onChange={(e) => {
+              const t = Number(e.target.value);
+              setCurrentTime(t);
+              setFrame(Math.floor(t * fpsRef.current));
+              if (videoRef.current) videoRef.current.currentTime = t;
+            }}
+            className="h-1.5 flex-1 accent-meta-500"
+            aria-label="Preview timeline"
+          />
+          <span className="w-10 text-right font-mono text-[10px] tabular-nums text-ink-faint dark:text-slate-400">
+            {duration.toFixed(1)}s
+          </span>
+        </div>
+      ) : null}
+
+      {captions?.enabled && captions.position === "custom" && onChangeCaptions ? (
+        <label className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5 text-[11px] text-ink-subtle dark:border-white/10 dark:text-slate-300">
+          Caption height ({Math.round(captions.y_percent)}%)
+          <input
+            type="range"
+            min={10}
+            max={90}
+            step={1}
+            value={captions.y_percent}
+            onChange={(e) => onChangeCaptions({ y_percent: Number(e.target.value) })}
+            className="h-1.5 flex-1 accent-meta-500"
+          />
+        </label>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -449,6 +711,17 @@ export function OverlayPreview({ layers, onChange, videos, disabled = false }: O
           {playing ? <Pause className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
           {playing ? "Stop" : "Play preview"}
         </button>
+        {videoSrc ? (
+          <button
+            type="button"
+            onClick={() => setMuted((m) => !m)}
+            className="btn-ghost !px-2.5 !py-1.5 !text-xs"
+            title={muted ? "Unmute original video audio" : "Mute preview audio"}
+          >
+            {muted ? <VolumeX className="h-3.5 w-3.5" aria-hidden /> : <Volume2 className="h-3.5 w-3.5" aria-hidden />}
+            {muted ? "Unmute" : "Audio on"}
+          </button>
+        ) : null}
         <button
           type="button"
           aria-pressed={slow}

@@ -243,6 +243,20 @@ class Settings(BaseSettings):
     stale_queued_seconds: int = 60 * 60
     video_max_duration: int = 60 * 30
 
+    # --- studio captions, translation & AI dubbing ------------------------
+    # Optional Google AI Studio key (also configurable in Admin > Settings or
+    # standard GEMINI_API_KEY env). Manual .srt captions work with no key.
+    gemini_api_key: SecretStr | None = None
+    ai_transcribe_model: str = "gemini-3.5-transcribe"
+    ai_translate_model: str = "gemini-3.5-flash-lite"
+    ai_tts_model: str = "gemini-3.8-flash-tts"
+    ai_tts_lite_model: str = "gemini-3.8-flash-lite-tts"
+    # Lazy CPU vocal separation for "Keep background audio" via ONNX Runtime.
+    vocal_split_enabled: bool = True
+    vocal_model_url: str = (
+        "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx"
+    )
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
@@ -351,6 +365,10 @@ class Settings(BaseSettings):
         return self.storage_root / "work"
 
     @property
+    def models_dir(self) -> Path:
+        return self.storage_root / "models"
+
+    @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
 
@@ -395,7 +413,7 @@ class Settings(BaseSettings):
         return value if value in {"lax", "strict", "none"} else "lax"
 
     def ensure_dirs(self) -> None:
-        for path in (self.uploads_dir, self.outputs_dir, self.work_dir):
+        for path in (self.uploads_dir, self.outputs_dir, self.work_dir, self.models_dir):
             path.mkdir(parents=True, exist_ok=True)
 
 

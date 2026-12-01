@@ -21,3 +21,4 @@ PyJWT[crypto]==2.10.1
 cryptography==50.0.2
 email-validator==2.2.0
 whop-sdk==2.8.1
+onnxruntime>=1.21.0,<1.24.0

@@ -40,12 +40,14 @@ export interface PlanConfirmedFeature {
 }
 
 const STARTER_CONFIRMED: readonly PlanConfirmedFeature[] = [
+  { id: "captions_rtl", label: "Auto-Captions, Hormozi/UGC Styles, RTL Arabic & Safe-Zone Preview" },
   { id: "batch_zip", label: "5-Output Cloud Batch Rendering & 1-Click ZIP Download" },
   { id: "bg_history", label: "Background Cloud Queue & 48h Auto-Delete History" },
 ];
 
 const PRO_CONFIRMED: readonly PlanConfirmedFeature[] = [
   ...STARTER_CONFIRMED,
+  { id: "ai_dubbing", label: "AI Voiceover Swapper & Multi-Market Dubbing (13+ Languages & Arabic Dialects)" },
   { id: "upscale_quality", label: "4K Upscaling (Up to 2160p), Quality Tiers & Format Converter" },
   { id: "seeds_reports", label: "Reproducible Render Seeds & Per-Export Verification Reports" },
   { id: "ai_live_support", label: "AI Studio Assistant & Live Agent Support (<30 Min)" },
@@ -89,12 +91,17 @@ export function lockingFeature(field: keyof MutationOptions, locked: readonly Pl
   return locked.find((id) => PLAN_FEATURES[id].fields.includes(field)) ?? null;
 }
 
-/** Turn off every option a locked feature covers (and clamp Starter to Meta). */
+/** Turn off every option a locked feature covers (and clamp Starter to Meta + no AI dubbing). */
 export function applyPlanLocks(options: MutationOptions, locked: readonly PlanFeatureId[]): MutationOptions {
   if (!locked.length) return options;
   const next = { ...options } as Record<string, unknown>;
   for (const id of locked) for (const field of PLAN_FEATURES[id].fields) next[field as string] = false;
-  if (locked.includes("multi_platform")) next.platform = "meta";
+  if (locked.includes("multi_platform")) {
+    next.platform = "meta";
+    if (options.dubbing?.enabled) {
+      next.dubbing = { ...options.dubbing, enabled: false };
+    }
+  }
   return next as unknown as MutationOptions;
 }
 

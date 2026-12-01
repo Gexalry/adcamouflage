@@ -54,6 +54,82 @@ export interface PosterSettings {
   timestamp: number;
 }
 
+export type CaptionTemplate = "hormozi" | "viral_pop" | "ugc_pill" | "bold_hook" | "minimal_pro";
+export type CaptionPosition = "bottom_safe" | "center" | "top_safe" | "custom";
+
+export interface CaptionWord {
+  text: string;
+  start: number;
+  end: number;
+  speaker?: string | null;
+}
+
+export interface CaptionCue {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  speaker?: string | null;
+  words?: CaptionWord[];
+}
+
+export interface CaptionSettings {
+  enabled: boolean;
+  template: CaptionTemplate;
+  language: string;
+  position: CaptionPosition;
+  y_percent: number;
+  font_scale: number;
+  highlight_color: string;
+  text_color: string;
+  box_color: string;
+  uppercase: boolean;
+  max_words_per_line: number;
+  rtl?: boolean | null;
+  cues: CaptionCue[];
+}
+
+export type DubQualityMode = "studio" | "fast";
+
+export interface DubbingSettings {
+  enabled: boolean;
+  target_languages: string[];
+  voice_id: string;
+  quality_mode: DubQualityMode;
+  keep_background_audio: boolean;
+  background_volume: number;
+  ducking_strength: number;
+  match_timing: boolean;
+  speaker_style_hint: string;
+  sync_captions_to_dub: boolean;
+  brand_terms: string[];
+  translated_scripts: Record<string, CaptionCue[]>;
+}
+
+export interface StudioLanguage {
+  code: string;
+  label: string;
+  native_label: string;
+  rtl: boolean;
+  dialect_note: string;
+  default_voice: string;
+}
+
+export interface StudioVoice {
+  id: string;
+  name: string;
+  gender: string;
+  trait: string;
+  best_for: string;
+}
+
+export interface StudioCapabilities {
+  configured: boolean;
+  languages: StudioLanguage[];
+  templates: { id: CaptionTemplate; label: string; hint: string }[];
+  curated_voices: StudioVoice[];
+}
+
 /** One brand overlay in the workspace: its placement plus the image file. */
 export interface OverlayLayer {
   id: string;
@@ -96,6 +172,8 @@ export interface MutationOptions {
   overlay: OverlaySettings;
   overlays: OverlaySettings[];
   poster: PosterSettings;
+  captions: CaptionSettings;
+  dubbing: DubbingSettings;
   quality: QualityTier;
   keep_resolution: boolean;
   upscale_to?: number | null;
@@ -131,6 +209,7 @@ export interface AssetJob {
   stage: string;
   variant_index: number;
   variants_total: number;
+  target_language?: string | null;
   task_id: string | null;
   output_filename: string | null;
   output_size_bytes: number | null;
