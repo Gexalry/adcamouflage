@@ -19,7 +19,7 @@ import ActivityFeed from "@/components/admin/ActivityFeed";
 import SeriesChart from "@/components/SeriesChart";
 import NeonCard from "@/components/NeonCard";
 import StatTile from "@/components/StatTile";
-import { getActivity, type ActivityEvent, type Overview } from "@/lib/admin";
+import { deleteActivity, getActivity, type ActivityEvent, type Overview } from "@/lib/admin";
 import { getHealth } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type { HealthReport } from "@/lib/types";
@@ -229,6 +229,7 @@ export function OverviewTab({ overview, refreshKey, onSelectUser, onOpenAnalytic
           <div className="mb-3 flex items-center gap-2">
             <Activity className="h-4 w-4 text-meta-500" aria-hidden />
             <h2 className="text-sm font-semibold tracking-tight text-black dark:text-slate-100">Live activity</h2>
+            <span className="ml-auto hidden text-[11px] text-ink-faint dark:text-slate-500 sm:inline">Right-click a line to delete</span>
           </div>
           <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Filter activity">
             {FEED_FILTERS.map((filter) => (
@@ -247,7 +248,15 @@ export function OverviewTab({ overview, refreshKey, onSelectUser, onOpenAnalytic
             ))}
           </div>
           <div className="max-h-[640px] overflow-y-auto pr-1">
-            <ActivityFeed events={feed} onSelectUser={onSelectUser} />
+            <ActivityFeed
+              events={feed}
+              onSelectUser={onSelectUser}
+              onDelete={async (ids) => {
+                await deleteActivity(ids);
+                const gone = new Set(ids);
+                setFeed((current) => current.filter((event) => !gone.has(event.id)));
+              }}
+            />
           </div>
         </NeonCard>
       </section>

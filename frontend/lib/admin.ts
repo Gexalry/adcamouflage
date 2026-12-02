@@ -214,6 +214,9 @@ export const getOverview = () => call<Overview>("/overview");
 export const getPlans = () => call<PlanInfo[]>("/plans");
 export const getActivity = (limit = 50, kind = "") =>
   call<ActivityEvent[]>(`/activity?limit=${limit}&kind=${encodeURIComponent(kind)}`);
+/** Removes lines from the activity log only; tokens, payments and batches are untouched. */
+export const deleteActivity = (ids: number[]) =>
+  call<{ deleted: number }>("/activity/delete", { method: "POST", body: JSON.stringify({ ids }) });
 export const getAnalytics = (days: number) => call<Analytics>(`/analytics?days=${days}`);
 export const getSales = (start: string, end: string) =>
   call<Sales>(`/sales?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
