@@ -51,14 +51,48 @@ from .scrub import bitstream_filter_args, scrub_container
 logger = logging.getLogger(__name__)
 
 
+def _available_cpus() -> int:
+    """CPUs this container may really use (cgroup quota aware).
+
+    ``os.cpu_count()`` reports the host's cores, which on shared hosting can be
+    far more (or, with a small quota, more) than the container is allowed.
+    """
+
+    counts: list[int] = []
+    try:
+        counts.append(len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        counts.append(os.cpu_count() or 2)
+    for path, parse in (
+        ("/sys/fs/cgroup/cpu.max", lambda text: text.split()[:2]),
+        ("/sys/fs/cgroup/cpu/cpu.cfs_quota_us", None),
+    ):
+        try:
+            if parse is not None:
+                quota, period = parse(Path(path).read_text())
+            else:
+                quota = Path(path).read_text().strip()
+                period = Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text().strip()
+            if quota not in {"max", "-1"} and int(period) > 0:
+                counts.append(max(1, math.ceil(int(quota) / int(period))))
+                break
+        except (OSError, ValueError):
+            continue
+    return max(1, min(counts))
+
+
 def _ffmpeg_encode_threads() -> int:
-    """Thread budget per worker for libx264/libvpx-vp9 output encoding."""
+    """Thread budget per worker for libx264/libvpx-vp9 output encoding.
+
+    Split the container's CPUs across the worker slots, but never below 2
+    threads: a single-threaded encode made every render about three times
+    slower, which pushed long clips into the time limit.
+    """
 
     if settings.ffmpeg_threads > 0:
         return max(1, min(settings.ffmpeg_threads, 4))
     workers = max(1, settings.worker_concurrency)
-    cpus = os.cpu_count() or 2
-    return max(1, min(3, max(1, cpus // workers)))
+    return max(2, min(4, _available_cpus() // workers))
 
 
 def _ffmpeg_decode_threads() -> int:
@@ -68,11 +102,11 @@ def _ffmpeg_decode_threads() -> int:
 
 
 def _ffmpeg_filter_threads() -> int:
-    """Thread budget per worker for ffmpeg filter graphs."""
+    """Thread budget per worker for ffmpeg filter graphs (-vf and -filter_complex)."""
 
     if settings.ffmpeg_filter_threads > 0:
         return max(1, min(settings.ffmpeg_filter_threads, 4))
-    return max(1, min(2, _ffmpeg_encode_threads()))
+    return _ffmpeg_encode_threads()
 
 
 def _opencv_threads() -> int:
@@ -1632,7 +1666,7 @@ def mutate_video(
         # Subsequent inputs = static image overlays
         args: list[str] = [
             "-filter_threads",
-            "1",
+            str(filter_threads),
             "-filter_complex_threads",
             str(filter_threads),
             "-threads",
