@@ -473,3 +473,34 @@ def test_sales_stats_count_signups_checkouts_and_approved_revenue(admin):
     assert admin.get("/api/v1/admin/sales", params={"start": "2026-02-01", "end": "2026-01-01"}).status_code == 422
     assert admin.get("/api/v1/admin/sales", params={"start": "2020-01-01", "end": "2026-01-01"}).status_code == 422
     assert _signed_in(address("sales-plain")).get("/api/v1/admin/sales").status_code == 404
+
+
+def test_admin_can_delete_activity_entries_without_touching_tokens(admin):
+    customer = _signed_in(address("activity-del"))
+    uid = _user_id(customer)
+    r = admin.post(f"/api/v1/admin/users/{uid}/billing/tokens", json={"amount": 25, "note": "del test"})
+    assert r.status_code == 200, r.text
+    balance = r.json()
+    before = admin.get(f"/api/v1/admin/users/{uid}").json()
+    mine = [e["id"] for e in before["activity"]]
+    assert mine, before
+
+    # Customers cannot reach it.
+    assert customer.post("/api/v1/admin/activity/delete", json={"ids": mine}).status_code == 404
+    assert admin.post("/api/v1/admin/activity/delete", json={"ids": []}).status_code == 422
+
+    response = admin.post("/api/v1/admin/activity/delete", json={"ids": mine[:1]})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"deleted": 1}
+    response = admin.post("/api/v1/admin/activity/delete", json={"ids": mine + [mine[0]]})
+    assert response.json() == {"deleted": len(mine) - 1}
+
+    after = admin.get(f"/api/v1/admin/users/{uid}").json()
+    assert after["activity"] == []
+    feed_ids = {e["id"] for e in admin.get("/api/v1/admin/activity", params={"limit": 500}).json()}
+    assert not feed_ids & set(mine)
+    # Only the log lines go: the account and its balance stay as they were.
+    assert after["user"]["email"] == before["user"]["email"]
+    billing = admin.get(f"/api/v1/admin/users/{uid}/billing").json()
+    assert billing["balance"] == balance["balance"]
+    assert len(billing["ledger"]) == len(balance["ledger"])

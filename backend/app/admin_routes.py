@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1820,3 +1820,20 @@ def activity(
     db: Session = Depends(get_db),
 ) -> list[Activity]:
     return _activity(db, limit, kind=kind)
+
+
+class ActivityDeleteIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@router.post("/activity/delete")
+def delete_activity(payload: ActivityDeleteIn, db: Session = Depends(get_db)) -> dict[str, int]:
+    """Remove entries from the activity log only.
+
+    This never touches tokens, payments, batches or accounts: it just hides the lines.
+    """
+
+    ids = sorted(set(payload.ids))
+    result = db.execute(delete(ActivityEvent).where(ActivityEvent.id.in_(ids)))
+    db.commit()
+    return {"deleted": int(result.rowcount or 0)}
