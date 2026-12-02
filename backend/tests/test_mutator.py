@@ -326,15 +326,55 @@ def test_thread_budgets_are_bounded(monkeypatch):
     monkeypatch.setattr(mutator.settings, "worker_concurrency", 5)
     monkeypatch.setattr(mutator.settings, "ffmpeg_threads", 0)
     monkeypatch.setattr(mutator.settings, "ffmpeg_filter_threads", 0)
-    assert 1 <= mutator._ffmpeg_encode_threads() <= 4
+    assert 2 <= mutator._ffmpeg_encode_threads() <= 4
     assert 1 <= mutator._ffmpeg_decode_threads() <= 2
-    assert 1 <= mutator._ffmpeg_filter_threads() <= 2
+    assert 2 <= mutator._ffmpeg_filter_threads() <= 4
+
+    # A small box shared by 5 worker slots still gets 2 threads per render,
+    # never the single-threaded encode that made renders ~3x slower.
+    monkeypatch.setattr(mutator, "_available_cpus", lambda: 2)
+    assert mutator._ffmpeg_encode_threads() == 2
+    assert mutator._ffmpeg_filter_threads() == 2
+    monkeypatch.setattr(mutator, "_available_cpus", lambda: 64)
+    assert mutator._ffmpeg_encode_threads() == 4
 
     monkeypatch.setattr(mutator.settings, "ffmpeg_threads", 32)
     monkeypatch.setattr(mutator.settings, "ffmpeg_filter_threads", 32)
     assert 1 <= mutator._ffmpeg_encode_threads() <= 4
     assert 1 <= mutator._ffmpeg_decode_threads() <= 2
     assert 1 <= mutator._ffmpeg_filter_threads() <= 4
+
+
+def test_available_cpus_is_positive():
+    from app import mutator
+
+    assert mutator._available_cpus() >= 1
+
+
+@requires_ffmpeg
+def test_render_filters_use_the_filter_thread_budget(tmp_path, monkeypatch):
+    """-filter_threads 1 made the whole -vf chain single-threaded (3x slower renders)."""
+
+    from app import mutator
+
+    captured: list[list[str]] = []
+    real_run = mutator.run_ffmpeg
+
+    def spy(args, *a, **kw):
+        captured.append(list(args))
+        return real_run(args, *a, **kw)
+
+    monkeypatch.setattr(mutator, "run_ffmpeg", spy)
+    monkeypatch.setattr(mutator, "_ffmpeg_filter_threads", lambda: 3)
+    source = tmp_path / "clip.mp4"
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25",
+         "-t", "1", "-pix_fmt", "yuv420p", str(source)],
+        check=True,
+    )
+    mutator.mutate(source, tmp_path / "out.mp4", AssetKind.VIDEO, MutationOptions().resolved(), seed=3)
+    encode = next(args for args in captured if str(source) in args and "-filter_threads" in args)
+    assert encode[encode.index("-filter_threads") + 1] == "3"
 
 
 def test_ffmpeg_exit_description_surfaces_root_cause_before_stream_error():
