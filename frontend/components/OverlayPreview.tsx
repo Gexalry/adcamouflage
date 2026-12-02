@@ -15,6 +15,8 @@ interface OverlayPreviewProps {
   /** Queued videos; the preview shows one at its real shape, or a placeholder frame. */
   videos: File[];
   disabled?: boolean;
+  /** Enables safe-zone guides, live captions, and timeline scrubbing when Studio Localization is public. */
+  studioEnabled?: boolean;
   /** Live studio captions + position rendered over the video stage. */
   captions?: CaptionSettings;
   /** Triggered when clicking a caption cue timestamp on the left panel. */
@@ -119,6 +121,7 @@ export function OverlayPreview({
   onChange,
   videos,
   disabled = false,
+  studioEnabled = false,
   captions,
   seekSignal,
   onChangeCaptions,
@@ -341,7 +344,8 @@ export function OverlayPreview({
   const anyFlash = active.some((layer) => flashPattern(layer.settings));
   const fastestFlash = active.reduce((max, layer) => Math.max(max, flashesPerSecond(layer.settings, fps) ?? 0), 0);
   const stripStart = Math.floor(frame / STRIP_FRAMES) * STRIP_FRAMES;
-  const showCaptionsPreview = Boolean(captions?.enabled);
+  const showCaptionsPreview = Boolean(studioEnabled && captions?.enabled);
+  const activeSafeZone = studioEnabled ? safeZone : "off";
   const samplePreviewCue: CaptionCue = useMemo(
     () => ({
       id: "sample",
@@ -368,7 +372,16 @@ export function OverlayPreview({
     return captions.language.startsWith("ar") || ARABIC_RTL_RE.test(liveCue?.text ?? "");
   }, [captions, liveCue?.text]);
 
-  if (active.length === 0 && !video && !showCaptionsPreview && safeZone === "off") {
+  if (!studioEnabled && active.length === 0) {
+    return (
+      <p className="flex items-start gap-2 rounded-lg border border-black/[0.08] dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.04] px-3 py-2.5 text-[11px] leading-relaxed text-ink-subtle dark:text-slate-400">
+        <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint dark:text-slate-500" aria-hidden />
+        Add a logo or badge on the left to place it on the frame and preview its timing here.
+      </p>
+    );
+  }
+
+  if (studioEnabled && active.length === 0 && !video && !showCaptionsPreview && activeSafeZone === "off") {
     return (
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -404,27 +417,29 @@ export function OverlayPreview({
     <div className="space-y-3">
       {/* Safe-Zone UI Mask + Clip/Shape Toolbar ---------------------------- */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Safe zone guide">
-          <span className="mr-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint dark:text-slate-400">
-            <ShieldAlert className="h-3 w-3 text-meta-500" aria-hidden />
-            Safe zones
-          </span>
-          {(["off", "tiktok", "reels", "shorts"] as const).map((zone) => (
-            <button
-              key={zone}
-              type="button"
-              onClick={() => setSafeZone(zone)}
-              className={clsx(
-                "rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase transition",
-                safeZone === zone
-                  ? "border-meta-500 bg-meta-500 text-white"
-                  : "border-black/10 text-ink-subtle hover:border-meta-500/50 dark:border-white/10 dark:text-slate-400",
-              )}
-            >
-              {zone === "off" ? "Off" : zone === "reels" ? "IG Reels" : zone === "shorts" ? "YT Shorts" : "TikTok"}
-            </button>
-          ))}
-        </div>
+        {studioEnabled ? (
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Safe zone guide">
+            <span className="mr-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint dark:text-slate-400">
+              <ShieldAlert className="h-3 w-3 text-meta-500" aria-hidden />
+              Safe zones
+            </span>
+            {(["off", "tiktok", "reels", "shorts"] as const).map((zone) => (
+              <button
+                key={zone}
+                type="button"
+                onClick={() => setSafeZone(zone)}
+                className={clsx(
+                  "rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase transition",
+                  safeZone === zone
+                    ? "border-meta-500 bg-meta-500 text-white"
+                    : "border-black/10 text-ink-subtle hover:border-meta-500/50 dark:border-white/10 dark:text-slate-400",
+                )}
+              >
+                {zone === "off" ? "Off" : zone === "reels" ? "IG Reels" : zone === "shorts" ? "YT Shorts" : "TikTok"}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {videos.length > 1 ? (
           <label className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-ink-subtle dark:text-slate-400">
             Video
@@ -563,7 +578,7 @@ export function OverlayPreview({
         })}
 
         {/* Safe-zone platform UI dead-zone overlay */}
-        {safeZone !== "off" ? (
+        {activeSafeZone !== "off" ? (
           <div className="pointer-events-none absolute inset-0 z-10">
             <div className="absolute inset-x-0 top-0 flex h-[11%] items-center justify-center border-b border-dashed border-amber-400/70 bg-amber-500/15">
               <span className="rounded bg-black/65 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-amber-200">
@@ -579,7 +594,7 @@ export function OverlayPreview({
             </div>
             <div className="absolute inset-x-0 bottom-0 flex h-[22%] items-center justify-center border-t border-dashed border-red-400/80 bg-red-500/20 pr-[15%]">
               <span className="rounded bg-black/75 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-red-200">
-                {safeZone === "tiktok" ? "TikTok" : safeZone === "reels" ? "IG Reels" : "YT Shorts"} Caption &amp; CTA Blocked Zone
+                {activeSafeZone === "tiktok" ? "TikTok" : activeSafeZone === "reels" ? "IG Reels" : "YT Shorts"} Caption &amp; CTA Blocked Zone
               </span>
             </div>
           </div>
@@ -661,7 +676,7 @@ export function OverlayPreview({
       </div>
 
       {/* Controls & Scrub bar ------------------------------------------------ */}
-      {videoSrc && duration > 0 ? (
+      {studioEnabled && videoSrc && duration > 0 ? (
         <div className="flex items-center gap-2">
           <span className="w-10 font-mono text-[10px] tabular-nums text-ink-faint dark:text-slate-400">
             {currentTime.toFixed(1)}s
@@ -687,7 +702,7 @@ export function OverlayPreview({
         </div>
       ) : null}
 
-      {captions?.enabled && captions.position === "custom" && onChangeCaptions ? (
+      {studioEnabled && captions?.enabled && captions.position === "custom" && onChangeCaptions ? (
         <label className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5 text-[11px] text-ink-subtle dark:border-white/10 dark:text-slate-300">
           Caption height ({Math.round(captions.y_percent)}%)
           <input
@@ -711,7 +726,7 @@ export function OverlayPreview({
           {playing ? <Pause className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
           {playing ? "Stop" : "Play preview"}
         </button>
-        {videoSrc ? (
+        {studioEnabled && videoSrc ? (
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}

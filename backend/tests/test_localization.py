@@ -136,27 +136,41 @@ def test_real_ffmpeg_render_with_captions_and_background_mix(sample_video, tmp_p
 def test_studio_api_endpoints_and_admin_key_privacy(admin, sample_video, monkeypatch):
     studio_routes._reset_rate_limits_for_tests()
     try:
-        # Admin can save AI key cleanly without exposing raw secret back in GET
+        # While hidden by default (public_enabled=False), customers see no studio features
+        email = address("studio-user")
+        client = _signed_in(email)
+        _grant(email, "starter")
+
+        hidden_caps = client.get("/api/v1/studio/capabilities")
+        assert hidden_caps.status_code == 200
+        assert hidden_caps.json()["public_enabled"] is False
+        assert hidden_caps.json()["languages"] == []
+        assert client.post("/api/v1/studio/parse-srt", json={"srt": "1\n00:00:00,000 --> 00:00:01,000\nHi\n"}).status_code == 404
+
+        # Admin can save AI key + publish flag cleanly without exposing raw secret back in GET
         put_res = admin.put(
             "/api/v1/admin/ai/config",
-            json={"gemini_api_key": "test-secret-ai-key-1234", "vocal_split_enabled": False},
+            json={
+                "gemini_api_key": "test-secret-ai-key-1234",
+                "vocal_split_enabled": False,
+                "public_enabled": True,
+            },
         )
         assert put_res.status_code == 200
         assert put_res.json()["configured"] is True
+        assert put_res.json()["public_enabled"] is True
         assert put_res.json()["key_source"] == "admin_panel"
         assert "test-secret-ai-key-1234" not in put_res.text
 
         get_res = admin.get("/api/v1/admin/ai/config")
         assert get_res.status_code == 200
+        assert get_res.json()["public_enabled"] is True
         assert "test-secret-ai-key-1234" not in get_res.text
 
-        # Non-admin user gets capabilities + offline SRT parsing
-        email = address("studio-user")
-        client = _signed_in(email)
-        _grant(email, "starter")
-
+        # Non-admin user gets capabilities + offline SRT parsing once published
         caps = client.get("/api/v1/studio/capabilities")
         assert caps.status_code == 200
+        assert caps.json()["public_enabled"] is True
         codes = {l["code"] for l in caps.json()["languages"]}
         assert {"ar-SA", "ar-EG", "ar-DZ", "fr-FR", "en-US", "de-DE"}.issubset(codes)
 
@@ -259,7 +273,11 @@ def test_multi_market_dubbing_batch_expansion_and_plan_gating(admin, sample_vide
     studio_routes._reset_rate_limits_for_tests()
     try:
         with get_session_factory()() as db:
-            set_setting(db, "ai_studio", {"gemini_api_key": "test-batch-ai-key", "vocal_split_enabled": False})
+            set_setting(
+                db,
+                "ai_studio",
+                {"gemini_api_key": "test-batch-ai-key", "vocal_split_enabled": False, "public_enabled": True},
+            )
             db.commit()
 
         wav_b64 = _make_wav_b64(0.8)

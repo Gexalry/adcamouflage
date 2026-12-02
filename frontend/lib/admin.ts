@@ -948,6 +948,7 @@ export const rejectRefund = (id: number, note: string, reactivateAccount = false
 export const saveRefundRules = (rules: RefundRules) => call<RefundRules>("/refunds/rules", json("PUT", rules));
 
 export interface AdminAiConfig {
+  public_enabled?: boolean;
   configured: boolean;
   key_source: "none" | "env" | "admin_panel";
   transcribe_model: string;
@@ -958,6 +959,7 @@ export interface AdminAiConfig {
 }
 
 export interface AdminAiConfigUpdate {
+  public_enabled?: boolean;
   gemini_api_key?: string | null;
   clear_api_key?: boolean;
   transcribe_model?: string;

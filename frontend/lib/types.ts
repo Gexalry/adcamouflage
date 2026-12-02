@@ -124,6 +124,7 @@ export interface StudioVoice {
 }
 
 export interface StudioCapabilities {
+  public_enabled?: boolean;
   configured: boolean;
   languages: StudioLanguage[];
   templates: { id: CaptionTemplate; label: string; hint: string }[];

@@ -244,6 +244,9 @@ class Settings(BaseSettings):
     video_max_duration: int = 60 * 30
 
     # --- studio captions, translation & AI dubbing ------------------------
+    # Keep customer workspace tabs & API endpoints hidden until the Google key
+    # is set and the owner flips this on from Admin > Settings or env.
+    studio_localization_public: bool = False
     # Optional Google AI Studio key (also configurable in Admin > Settings or
     # standard GEMINI_API_KEY env). Manual .srt captions work with no key.
     gemini_api_key: SecretStr | None = None
