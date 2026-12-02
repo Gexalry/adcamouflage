@@ -8,6 +8,7 @@ import { getAiConfig, testAiConfig, updateAiConfig, type AdminAiConfig } from "@
 
 export default function AiStudioCard() {
   const [config, setConfig] = useState<AdminAiConfig | null>(null);
+  const [publicEnabled, setPublicEnabled] = useState(false);
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [transcribeModel, setTranscribeModel] = useState("gemini-3.5-transcribe");
   const [translateModel, setTranslateModel] = useState("gemini-3.5-flash-lite");
@@ -21,6 +22,7 @@ export default function AiStudioCard() {
     try {
       const data = await getAiConfig();
       setConfig(data);
+      setPublicEnabled(Boolean(data.public_enabled));
       setTranscribeModel(data.transcribe_model);
       setTranslateModel(data.translate_model);
       setTtsModel(data.tts_model);
@@ -40,6 +42,7 @@ export default function AiStudioCard() {
     setNote(null);
     try {
       const next = await updateAiConfig({
+        public_enabled: publicEnabled,
         ...(apiKeyDraft.trim() ? { gemini_api_key: apiKeyDraft.trim() } : {}),
         transcribe_model: transcribeModel.trim(),
         translate_model: translateModel.trim(),
@@ -48,6 +51,7 @@ export default function AiStudioCard() {
         vocal_split_enabled: vocalSplit,
       });
       setConfig(next);
+      setPublicEnabled(Boolean(next.public_enabled));
       setApiKeyDraft("");
       setNote({ ok: true, text: "Studio AI settings saved." });
     } catch (err) {
@@ -120,6 +124,22 @@ export default function AiStudioCard() {
         <Loader2 className="h-4 w-4 animate-spin text-ink-faint" aria-hidden />
       ) : (
         <div className="space-y-4">
+          <label className="flex items-start gap-2.5 rounded-lg border border-meta-500/30 bg-meta-500/5 p-3 text-xs text-black/85 dark:text-slate-100">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-meta-500"
+              checked={publicEnabled}
+              onChange={(e) => setPublicEnabled(e.target.checked)}
+            />
+            <span>
+              <strong className="font-semibold">Publish Auto-Captions &amp; AI Voiceover in customer workspace</strong>
+              <span className="block text-[11px] text-ink-faint dark:text-slate-400">
+                Keep unchecked while waiting for your Google AI Studio API key. When checked, customers see Auto-Captions,
+                Translation, Safe-Zone Guides, and AI Voiceover Dubbing in Step 03 and support/pricing cards.
+              </span>
+            </span>
+          </label>
+
           <div className="grid gap-3 md:grid-cols-2">
             <label className="block md:col-span-2">
               <span className="label">Google AI Studio API Key (write-only)</span>

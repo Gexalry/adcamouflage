@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from sqlalchemy.orm import Session
 
-from . import __version__, affiliates, costs
+from . import __version__, affiliates, costs, localize_ai
 from .accounts import ensure_admin_account, require_studio_user
 from .activity import log_activity
 from .admin_routes import router as admin_router
@@ -337,6 +337,12 @@ async def create_batch(
         raise HTTPException(status_code=422, detail=f"Invalid options payload: {exc}") from exc
 
     resolved = parsed.resolved()
+    if not user.is_admin and not localize_ai.is_localization_public(db):
+        resolved.captions.enabled = False
+        resolved.captions.cues = []
+        resolved.dubbing.enabled = False
+        resolved.dubbing.target_languages = []
+        resolved.dubbing.translated_scripts = {}
 
     # Settings the paying plan does not include (Admin > Token plans) are
     # enforced here, so a direct API call cannot bypass plan restrictions.

@@ -552,9 +552,14 @@ def generate_bot_response(
     is_unsolved_signal = any(phrase in cleaned for phrase in NEGATIVE_OR_UNSOLVED_PHRASES)
 
     # Score knowledge topics by keyword matches
+    from .localize_ai import is_localization_public
+
+    localization_live = is_localization_public()
     best_topic: KnowledgeTopic | None = None
     best_score = 0
     for topic in KNOWLEDGE_TOPICS:
+        if topic.id == "captions_dubbing" and not localization_live:
+            continue
         score = 0
         for kw in topic.keywords:
             if kw in cleaned:

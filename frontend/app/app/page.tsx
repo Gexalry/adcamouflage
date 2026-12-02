@@ -55,6 +55,7 @@ import {
   getBatch,
   getHealth,
   getPresets,
+  getStudioCapabilities,
 } from "@/lib/api";
 import { formatBytes, formatTokens, plural } from "@/lib/format";
 import { fetchMe, fetchMyBatches, fetchSubscription, signOut, type Subscription, type UserProfile } from "@/lib/auth";
@@ -165,9 +166,9 @@ const STEPS = [
   },
   {
     id: "overlay",
-    label: "Studio & Overlay",
-    title: "Captions, Dubbing & Overlay",
-    hint: "Add word-synced captions (RTL Arabic included), dub voices across up to 5 markets, and add brand logos or cover frames — all optional.",
+    label: "Overlay",
+    title: "Overlay & poster",
+    hint: "Add a logo overlay, pick or upload a poster frame — both optional.",
   },
   {
     id: "run",
@@ -212,8 +213,26 @@ export default function WorkspacePage() {
   const [activationGuideDismissed, setActivationGuideDismissed] = useState(false);
   const [firstRenderOpen, setFirstRenderOpen] = useState(false);
   const [firstRenderCompleted, setFirstRenderCompleted] = useState(1);
+  const [studioLocalizationPublic, setStudioLocalizationPublic] = useState(false);
   const [studioTab, setStudioTab] = useState<"captions" | "dubbing" | "overlay">("captions");
   const [seekSignal, setSeekSignal] = useState<{ seconds: number; nonce: number } | null>(null);
+
+  const stepsList = useMemo(
+    () =>
+      studioLocalizationPublic
+        ? STEPS.map((item) =>
+            item.id === "overlay"
+              ? {
+                  id: "overlay",
+                  label: "Studio & Overlay",
+                  title: "Captions, Dubbing & Overlay",
+                  hint: "Add word-synced captions (RTL Arabic included), dub voices across up to 5 markets, and add brand logos or cover frames — all optional.",
+                }
+              : item,
+          )
+        : STEPS,
+    [studioLocalizationPublic],
+  );
 
   const currentStepId = STEPS[step].id as HelpStepId;
 
@@ -437,6 +456,15 @@ export default function WorkspacePage() {
       })
       .catch(() => {
         /* The UI ships with sensible fallbacks, so a missing catalogue is not fatal. */
+      });
+    getStudioCapabilities()
+      .then((caps) => {
+        if (!cancelled && mountedRef.current) {
+          setStudioLocalizationPublic(Boolean(caps.public_enabled));
+        }
+      })
+      .catch(() => {
+        /* Localization stays hidden unless explicitly published in Admin settings. */
       });
     return () => {
       cancelled = true;
@@ -677,11 +705,11 @@ export default function WorkspacePage() {
         if (bad >= 0) return `${prefix}range ${bad + 1} ends before it starts.`;
       }
     }
-    if (options.dubbing.enabled && options.dubbing.target_languages.length === 0) {
+    if (studioLocalizationPublic && options.dubbing.enabled && options.dubbing.target_languages.length === 0) {
       return "AI Voiceover & Dubbing is switched on — select at least 1 target language in Studio, or switch it off.";
     }
     return null;
-  }, [options.dubbing.enabled, options.dubbing.target_languages.length, overlayLayers]);
+  }, [options.dubbing.enabled, options.dubbing.target_languages.length, overlayLayers, studioLocalizationPublic]);
 
   const outputsReady = batch?.completed ?? 0;
   const engineBlocked = Boolean(health) && !health?.ffmpeg;
@@ -707,7 +735,7 @@ export default function WorkspacePage() {
   const perGeneration = billing?.subscription?.tokens_per_generation ?? 0;
   const usableTokens = billing?.balance.usable_tokens ?? user?.tokens_usable ?? 0;
   const dubLangCount =
-    options.dubbing.enabled && options.dubbing.target_languages.length > 0
+    studioLocalizationPublic && options.dubbing.enabled && options.dubbing.target_languages.length > 0
       ? options.dubbing.target_languages.length
       : 1;
   const perVariantOutputs =
@@ -919,7 +947,7 @@ export default function WorkspacePage() {
             className="rounded-2xl border border-black/[0.08] bg-white/80 px-3 py-2.5 backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/60 sm:px-4"
           >
             <ol data-tour="stepper" className="flex items-center gap-2 sm:gap-3">
-              {STEPS.map(({ label }, index) => {
+              {stepsList.map(({ label }, index) => {
                 const done = index < step;
                 const current = index === step;
                 const locked = index > 0 && files.length === 0 && !batch;
@@ -956,7 +984,7 @@ export default function WorkspacePage() {
                         {label}
                       </span>
                     </button>
-                    {index < STEPS.length - 1 ? (
+                    {index < stepsList.length - 1 ? (
                       <span
                         className={clsx(
                           "h-[3px] min-w-[1rem] flex-1 rounded-full transition-colors",
@@ -1054,21 +1082,21 @@ export default function WorkspacePage() {
           </CmsSection>
 
           {/* The one step card ------------------------------------------ */}
-          <NeonCard glow padding="lg" radius="xl" id={STEPS[step].id}>
+          <NeonCard glow padding="lg" radius="xl" id={stepsList[step].id}>
             <div className="flex min-h-[52vh] flex-col">
               <div className="mb-4 flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <h1 className="font-display text-3xl font-normal leading-none text-black dark:text-slate-50 sm:text-4xl">
-                    {STEPS[step].title}
+                    {stepsList[step].title}
                   </h1>
                   <p className="mt-2 max-w-2xl text-sm text-ink-muted dark:text-slate-400">
                     {step === 0
                       ? `Maximum ${maxGenerations} outputs at once (e.g. 1 file × 1 variant, up to ${maxFiles} files × 1 or 1 × ${maxGenerations} variants) for better results. Rendered files delete ${retentionHours} hours after rendering.`
-                      : STEPS[step].hint}
+                      : stepsList[step].hint}
                   </p>
                 </div>
                 <span className="shrink-0 font-mono text-xs tabular-nums text-ink-faint dark:text-slate-500">
-                  {String(step + 1).padStart(2, "0")} / {String(STEPS.length).padStart(2, "0")}
+                  {String(step + 1).padStart(2, "0")} / {String(stepsList.length).padStart(2, "0")}
                 </span>
               </div>
 
@@ -1178,62 +1206,90 @@ export default function WorkspacePage() {
                 {step === 2 ? (
                   <div className="grid gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
                     <div data-tour="overlay.logo" className="min-w-0 space-y-5">
-                      <div className="flex flex-wrap gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.02] p-1.5 dark:border-white/10 dark:bg-white/[0.03]">
-                        <button
-                          type="button"
-                          onClick={() => setStudioTab("captions")}
-                          className={clsx(
-                            "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
-                            studioTab === "captions"
-                              ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
-                              : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
-                          )}
-                        >
-                          <Subtitles className="h-3.5 w-3.5 text-meta-500" aria-hidden />
-                          Auto-Captions
-                          {options.captions.enabled ? (
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
-                          ) : null}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStudioTab("dubbing")}
-                          className={clsx(
-                            "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
-                            studioTab === "dubbing"
-                              ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
-                              : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
-                          )}
-                        >
-                          <Globe className="h-3.5 w-3.5 text-meta-500" aria-hidden />
-                          AI Dubbing
-                          {options.dubbing.enabled ? (
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
-                          ) : null}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStudioTab("overlay")}
-                          className={clsx(
-                            "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
-                            studioTab === "overlay"
-                              ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
-                              : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
-                          )}
-                        >
-                          <ImagePlus className="h-3.5 w-3.5 text-meta-500" aria-hidden />
-                          Brand Logo
-                          {overlayLayers.some((l) => l.image) ? (
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
-                          ) : null}
-                        </button>
-                      </div>
+                      {studioLocalizationPublic ? (
+                        <>
+                          <div className="flex flex-wrap gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.02] p-1.5 dark:border-white/10 dark:bg-white/[0.03]">
+                            <button
+                              type="button"
+                              onClick={() => setStudioTab("captions")}
+                              className={clsx(
+                                "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
+                                studioTab === "captions"
+                                  ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
+                                  : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
+                              )}
+                            >
+                              <Subtitles className="h-3.5 w-3.5 text-meta-500" aria-hidden />
+                              Auto-Captions
+                              {options.captions.enabled ? (
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+                              ) : null}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setStudioTab("dubbing")}
+                              className={clsx(
+                                "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
+                                studioTab === "dubbing"
+                                  ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
+                                  : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
+                              )}
+                            >
+                              <Globe className="h-3.5 w-3.5 text-meta-500" aria-hidden />
+                              AI Dubbing
+                              {options.dubbing.enabled ? (
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+                              ) : null}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setStudioTab("overlay")}
+                              className={clsx(
+                                "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition",
+                                studioTab === "overlay"
+                                  ? "bg-white text-black shadow-sm dark:bg-slate-900 dark:text-white"
+                                  : "text-ink-muted hover:text-black dark:text-slate-400 dark:hover:text-white",
+                              )}
+                            >
+                              <ImagePlus className="h-3.5 w-3.5 text-meta-500" aria-hidden />
+                              Brand Logo
+                              {overlayLayers.some((l) => l.image) ? (
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+                              ) : null}
+                            </button>
+                          </div>
 
-                      {studioTab === "overlay" ? (
+                          {studioTab === "overlay" ? (
+                            <CmsSection k="workspace.overlayTool" label="Brand overlay tool" as="div" className="min-w-0">
+                              <p className="label mb-3 flex items-center gap-1.5">
+                                <ImagePlus className="h-3.5 w-3.5" aria-hidden />
+                                Brand overlay · optional
+                              </p>
+                              <OverlayPanel
+                                layers={overlayLayers}
+                                onChange={setOverlayLayers}
+                                disabled={uploading}
+                              />
+                            </CmsSection>
+                          ) : (
+                            <LocalizationPanel
+                              mode={studioTab}
+                              captions={options.captions}
+                              dubbing={options.dubbing}
+                              onChangeCaptions={(captions) => setOptions((curr) => ({ ...curr, captions }))}
+                              onChangeDubbing={(dubbing) => setOptions((curr) => ({ ...curr, dubbing }))}
+                              firstVideo={firstVideo}
+                              onSeekPreview={(seconds) => setSeekSignal({ seconds, nonce: Date.now() })}
+                              dubLocked={(billing?.locked_features ?? []).includes("multi_platform")}
+                              disabled={uploading}
+                            />
+                          )}
+                        </>
+                      ) : (
                         <CmsSection k="workspace.overlayTool" label="Brand overlay tool" as="div" className="min-w-0">
                           <p className="label mb-3 flex items-center gap-1.5">
                             <ImagePlus className="h-3.5 w-3.5" aria-hidden />
-                            Brand overlay · optional
+                            Overlay · optional
                           </p>
                           <OverlayPanel
                             layers={overlayLayers}
@@ -1241,31 +1297,22 @@ export default function WorkspacePage() {
                             disabled={uploading}
                           />
                         </CmsSection>
-                      ) : (
-                        <LocalizationPanel
-                          mode={studioTab}
-                          captions={options.captions}
-                          dubbing={options.dubbing}
-                          onChangeCaptions={(captions) => setOptions((curr) => ({ ...curr, captions }))}
-                          onChangeDubbing={(dubbing) => setOptions((curr) => ({ ...curr, dubbing }))}
-                          firstVideo={firstVideo}
-                          onSeekPreview={(seconds) => setSeekSignal({ seconds, nonce: Date.now() })}
-                          dubLocked={(billing?.locked_features ?? []).includes("multi_platform")}
-                          disabled={uploading}
-                        />
                       )}
                     </div>
                     <div className="min-w-0 space-y-8 border-t border-black/[0.07] pt-6 dark:border-white/10 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
                     <CmsSection k="workspace.overlayPreview" label="Overlay preview" as="div" className="min-w-0">
                       <p className="label mb-3 flex items-center gap-1.5">
                         <Eye className="h-3.5 w-3.5" aria-hidden />
-                        Live Studio Preview · safe zones, captions &amp; logos
+                        {studioLocalizationPublic
+                          ? "Live Studio Preview · safe zones, captions & logos"
+                          : "Preview · placement & timing"}
                       </p>
                       <OverlayPreview
                         layers={overlayLayers}
                         onChange={setOverlayLayers}
                         videos={queuedVideos}
                         disabled={uploading}
+                        studioEnabled={studioLocalizationPublic}
                         captions={options.captions}
                         seekSignal={seekSignal}
                         onChangeCaptions={(patch) =>
@@ -1318,7 +1365,7 @@ export default function WorkspacePage() {
                           <>
                             <Rocket className="h-4 w-4" aria-hidden />
                             Render {generations || files.length || "0"} {generations === 1 ? "output" : "outputs"}
-                            {options.dubbing.enabled && options.dubbing.target_languages.length > 0
+                            {studioLocalizationPublic && options.dubbing.enabled && options.dubbing.target_languages.length > 0
                               ? ` (${options.dubbing.target_languages.length} market${options.dubbing.target_languages.length === 1 ? "" : "s"})`
                               : options.variants > 1
                                 ? ` · ${options.variants} variants`

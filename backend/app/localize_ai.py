@@ -127,6 +127,24 @@ def _clean_secret(value: str | None) -> str:
     return (value or "").strip()
 
 
+def is_localization_public(db: Session | None = None) -> bool:
+    """True only when Auto-Captions & AI Dubbing are explicitly published to customers."""
+
+    if settings.studio_localization_public:
+        return True
+    if db is not None:
+        stored = get_setting(db, AI_SETTING, {}) or {}
+        return bool(stored.get("public_enabled", False))
+    try:
+        from .db import get_session_factory
+
+        with get_session_factory()() as session:
+            stored = get_setting(session, AI_SETTING, {}) or {}
+            return bool(stored.get("public_enabled", False))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def get_ai_config(db: Session | None = None) -> dict[str, Any]:
     """Return non-secret config plus key resolution source."""
 
@@ -143,8 +161,11 @@ def get_ai_config(db: Session | None = None) -> dict[str, Any]:
     elif env_std:
         source = "env"
 
+    public_enabled = bool(settings.studio_localization_public or stored.get("public_enabled", False))
+
     return {
         "configured": bool(panel_key or env_adcam or env_std),
+        "public_enabled": public_enabled,
         "key_source": source,
         "transcribe_model": _clean_secret(stored.get("transcribe_model")) or settings.ai_transcribe_model,
         "translate_model": _clean_secret(stored.get("translate_model")) or settings.ai_translate_model,
@@ -169,6 +190,8 @@ def save_ai_config(db: Session, patch: dict[str, Any]) -> dict[str, Any]:
             current[field] = str(patch[field]).strip()
     if "vocal_split_enabled" in patch and patch["vocal_split_enabled"] is not None:
         current["vocal_split_enabled"] = bool(patch["vocal_split_enabled"])
+    if "public_enabled" in patch and patch["public_enabled"] is not None:
+        current["public_enabled"] = bool(patch["public_enabled"])
     set_setting(db, AI_SETTING, current)
     db.commit()
     return get_ai_config(db)

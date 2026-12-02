@@ -93,6 +93,12 @@ class AdminAiConfigUpdate(BaseModel):
     tts_model: str | None = Field(default=None, max_length=80)
     tts_lite_model: str | None = Field(default=None, max_length=80)
     vocal_split_enabled: bool | None = None
+    public_enabled: bool | None = None
+
+
+def _require_studio_public(db: Session, user: User) -> None:
+    if not user.is_admin and not localize_ai.is_localization_public(db):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
 
 
 @studio_router.get("/capabilities")
@@ -100,7 +106,16 @@ def studio_capabilities(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Return non-secret localization capabilities, supported languages, templates & voices."""
 
     cfg = localize_ai.get_ai_config(db)
+    if not cfg["public_enabled"]:
+        return {
+            "public_enabled": False,
+            "configured": False,
+            "languages": [],
+            "templates": [],
+            "curated_voices": [],
+        }
     return {
+        "public_enabled": True,
         "configured": cfg["configured"],
         "languages": [
             {
@@ -131,6 +146,7 @@ def studio_voices(
 ) -> dict[str, Any]:
     """Return curated voices plus Extended Voice Library entries when configured."""
 
+    _require_studio_public(db, user)
     api_key = localize_ai.resolve_api_key(db)
     voices = localize_ai.list_extended_voices(api_key or None)
     return {"voices": voices, "extended_loaded": bool(api_key)}
@@ -140,9 +156,11 @@ def studio_voices(
 def studio_parse_srt(
     payload: ParseSrtIn,
     user: User = Depends(require_studio_user),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Parse user-supplied ``.srt`` or ``.vtt`` captions into studio cues (no AI required)."""
 
+    _require_studio_public(db, user)
     cues = parse_subtitles(payload.srt)
     if not cues:
         raise HTTPException(
@@ -157,9 +175,11 @@ def studio_parse_srt(
 def studio_export_srt(
     payload: ExportSrtIn,
     user: User = Depends(require_studio_user),
+    db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Convert studio cues back into standard downloadable SRT text."""
 
+    _require_studio_public(db, user)
     return {"srt": cues_to_srt(payload.cues)}
 
 
@@ -174,6 +194,7 @@ async def studio_transcribe(
 ) -> dict[str, Any]:
     """Extract compact audio and return editable word-timestamp captions + speaker profile."""
 
+    _require_studio_public(db, user)
     _enforce_rate_limit("transcribe", user.id, limit=18, window_seconds=300)
 
     safe_name = sanitize_filename(file.filename or "clip.mp4")
@@ -224,6 +245,7 @@ def studio_translate(
 ) -> dict[str, Any]:
     """Translate timed cues into one or more target e-commerce markets & Arabic dialects."""
 
+    _require_studio_public(db, user)
     _enforce_rate_limit("translate", user.id, limit=30, window_seconds=300)
 
     locked = locked_features(db, user)
@@ -264,6 +286,7 @@ def studio_voice_preview(
 ) -> Response:
     """Return a short WAV audition clip for a studio voice before spending render tokens."""
 
+    _require_studio_public(db, user)
     _enforce_rate_limit("voice_preview", user.id, limit=40, window_seconds=300)
     try:
         wav_bytes = localize_ai.synthesize_voice_preview(
@@ -310,6 +333,9 @@ def admin_put_ai_config(
     if payload.vocal_split_enabled is not None:
         patch["vocal_split_enabled"] = payload.vocal_split_enabled
         changes.append(f"vocal_split={payload.vocal_split_enabled}")
+    if payload.public_enabled is not None:
+        patch["public_enabled"] = payload.public_enabled
+        changes.append(f"public_enabled={payload.public_enabled}")
 
     out = localize_ai.save_ai_config(db, patch)
     if changes:
