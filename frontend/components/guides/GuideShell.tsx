@@ -38,9 +38,9 @@ export default function GuideShell({ children }: { children: ReactNode }) {
 export function GuideCta() {
   return (
     <aside className="mt-14 rounded-3xl bg-black p-7 text-white sm:p-9">
-      <p className="text-2xl font-semibold tracking-tight">Make your next batch of ad creatives in minutes.</p>
+      <p className="text-2xl font-semibold tracking-tight">Format and export your next batch of videos in minutes.</p>
       <p className="mt-2 text-sm text-white/65">
-        {SITE_NAME} turns one finished video or image into up to ten polished, branded variations, rendered in the cloud.
+        {SITE_NAME} is a browser-based studio that polishes, brands and exports your videos in batches, rendered in the cloud.
       </p>
       <div className="mt-5 flex flex-wrap gap-3">
         <Link href="/signup" className="rounded-full bg-meta-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-meta-400">

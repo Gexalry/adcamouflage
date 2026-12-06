@@ -31,17 +31,30 @@ export function sharePreview(title: string, description: string, path?: string):
 }
 
 export const SITE_KEYWORDS = [
-  "ad creative variations",
-  "video ad variations",
-  "creative testing tool",
+  "online video formatter",
+  "video formatting tool",
+  "batch video export",
   "batch video editing",
-  "video ad editor",
   "add logo to video",
+  "video brand overlay",
   "video cover frame",
-  "Meta ad creatives",
-  "TikTok ad creatives",
-  "media buyer tools",
+  "Reels TikTok Shorts video export",
+  "video ad editor",
+  "social media video specs",
 ];
+
+/**
+ * Public profiles of the brand (Instagram, TikTok, YouTube, X, LinkedIn...),
+ * comma separated in SOCIAL_PROFILES on the Railway `web` service. They go
+ * into the Organization structured data as sameAs, which helps Google tie
+ * those profiles to the site and show them in a brand panel.
+ */
+export function socialProfiles(): string[] {
+  return (process.env.SOCIAL_PROFILES || "")
+    .split(/[\s,]+/)
+    .map((url) => url.trim())
+    .filter((url) => /^https:\/\/[^\s"<>]+$/i.test(url));
+}
 
 /**
  * The business inbox customers can write to. Cloudflare Email Routing
