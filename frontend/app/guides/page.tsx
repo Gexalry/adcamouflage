@@ -8,9 +8,9 @@ import { SITE_NAME } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
-const TITLE = "Guides: video ad creatives, formats and creative testing";
+const TITLE = "Video guides: social media sizes, export settings and editing tips";
 const DESCRIPTION =
-  "Practical guides for marketers and media buyers: resizing video for Reels, TikTok and Shorts, creative testing, batch editing, logo overlays, cover frames and audio.";
+  "Practical guides for marketers and creators: social media video sizes, export settings, resizing for Reels, TikTok and Shorts, hooks, colour, batch editing, logo overlays, cover frames and audio.";
 
 export const metadata: Metadata = {
   title: TITLE,

@@ -20,7 +20,7 @@ import { loadPublishedContent } from "@/lib/siteContent";
 import { publishedFaqs } from "@/components/landing/faqData";
 import { jsonLd, siteUrl } from "@/lib/seo";
 import type { SiteContent } from "@/lib/siteContent";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_SLOGAN, SITE_TITLE, sharePreview } from "@/lib/site";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_SLOGAN, SITE_TITLE, SUPPORT_EMAIL, sharePreview, socialProfiles } from "@/lib/site";
 import type { PublicPricing, TokenPlanCard, TopupTable } from "@/lib/types";
 
 // Admin > Landing page > Tab & SEO can replace the title, description and tab icon.
@@ -135,6 +135,7 @@ async function loadPricing(): Promise<PublicPricing> {
 function structuredData(pricing: PublicPricing, content: SiteContent, description: string): string {
   const base = siteUrl();
   const faqs = publishedFaqs(content);
+  const sameAs = socialProfiles();
   const graph: Record<string, unknown>[] = [
     {
       "@type": "Organization",
@@ -143,6 +144,9 @@ function structuredData(pricing: PublicPricing, content: SiteContent, descriptio
       url: `${base}/`,
       slogan: SITE_SLOGAN,
       logo: { "@type": "ImageObject", url: `${base}/brand/proteusflow-mark.png` },
+      email: SUPPORT_EMAIL,
+      contactPoint: { "@type": "ContactPoint", contactType: "customer support", email: SUPPORT_EMAIL, availableLanguage: ["English"] },
+      ...(sameAs.length ? { sameAs } : {}),
     },
     {
       "@type": "WebSite",
@@ -158,16 +162,17 @@ function structuredData(pricing: PublicPricing, content: SiteContent, descriptio
       name: SITE_NAME,
       url: `${base}/`,
       applicationCategory: "MultimediaApplication",
-      applicationSubCategory: "Video ad creative tool",
+      applicationSubCategory: "Online video formatting and batch export studio",
       operatingSystem: "Web browser",
       description,
       publisher: { "@id": `${base}/#org` },
       featureList: [
-        "Up to 10 creative variations from one video or image",
-        "Color grading and framing polish",
+        "Batch export of up to 5 files at once",
+        "Colour and framing polish",
         "Brand logo overlays",
         "Cover frame picker",
-        "Cloud batch rendering",
+        "H.264 / H.265 export",
+        "Cloud rendering in the browser",
       ],
       // Real prices only; no ratings or reviews markup (Google requires those to be genuine and verifiable).
       offers: pricing.plans.map((plan) => ({

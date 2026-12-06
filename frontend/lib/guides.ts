@@ -25,6 +25,8 @@ export interface Guide {
 }
 
 const SHIPPED = "2026-11-16T00:00:00.000Z";
+// Second batch of built-in guides (search: specs, export settings, hooks, colour).
+const GUIDES_V2 = "2026-12-06T00:00:00.000Z";
 
 export const BUILT_IN_GUIDES: Guide[] = [
   {
@@ -236,11 +238,177 @@ A large share of people scroll with sound off. Burned-in captions, on-screen tex
 
 When you render many versions of the same creative, mix the master properly once: every version made from it starts from the same sound. That is one more reason to keep a clean master and build variations from it, in ProteusFlow or any other tool, instead of re-mixing each export by hand.`,
   },
+  {
+    slug: "social-media-video-sizes-cheat-sheet",
+    title: "Social media video sizes in 2026: a cheat sheet for Reels, TikTok, Shorts, Facebook and YouTube",
+    description:
+      "Aspect ratios, pixel sizes and file types for every major social placement, in one table you can keep open while you export.",
+    category: "Formats",
+    created_at: GUIDES_V2,
+    body: `Every platform publishes its own spec page, and they all say slightly different things. The good news: almost every placement in 2026 fits one of four shapes. Export those four well and you are covered.
+
+## The four shapes that cover almost everything
+
+- **9:16 vertical, 1080 × 1920:** Instagram Reels and Stories, TikTok, YouTube Shorts, Facebook Reels and Stories, Snapchat.
+- **4:5 portrait, 1080 × 1350:** Instagram and Facebook feed. It takes more of the phone screen than square.
+- **1:1 square, 1080 × 1080:** older feed placements, carousels, some marketplace slots.
+- **16:9 landscape, 1920 × 1080 (or 3840 × 2160 for 4K):** YouTube in-stream and long-form, websites, presentations.
+
+## Platform by platform
+
+### Instagram
+Reels and Stories are 9:16 at 1080 × 1920. Feed video looks best at 4:5. Reels can now run up to a few minutes, but short edits still hold attention better.
+
+### TikTok
+9:16 at 1080 × 1920 is the standard. Uploads can be much longer than a typical ad, but most ads land between 9 and 34 seconds.
+
+### YouTube Shorts
+9:16, 1080 × 1920, up to three minutes. Anything wider than tall is treated as a regular video, not a Short.
+
+### Facebook
+Reels and Stories use 9:16. Feed accepts 4:5, 1:1 and 16:9; 4:5 usually wins on mobile.
+
+### YouTube (regular videos and in-stream)
+16:9 at 1920 × 1080 or higher. YouTube recommends uploading at the highest quality you have and lets its own encoder do the rest.
+
+## File type that works everywhere
+
+MP4 with H.264 video and AAC audio is accepted on every platform above. H.265 (HEVC) gives smaller files at the same quality and is widely accepted too, but H.264 is the safe default when you are not sure.
+
+## Safe zones
+
+On vertical placements the app draws buttons, captions and the account name over the bottom and right side. Keep text, logos and prices out of roughly the bottom 20% and away from the right edge.
+
+## Keep this list short
+
+Specs change from time to time, so check each platform's official ad specs before a large launch. For day-to-day work, keep one clean master per shape and export from those. In ProteusFlow you upload a master, add your logo and cover frame, and export a batch in the format you need. See also [how to resize one video for Reels, TikTok and Shorts](/guides/resize-video-for-reels-tiktok-shorts).`,
+  },
+  {
+    slug: "best-video-export-settings-social-media",
+    title: "Best video export settings for Instagram, TikTok and YouTube (codec, bitrate, frame rate)",
+    description:
+      "Simple export settings that keep social videos sharp after upload: codec, resolution, bitrate, frame rate and audio, explained without jargon.",
+    category: "Export",
+    created_at: GUIDES_V2,
+    body: `Every platform re-encodes what you upload. You cannot stop that, but you can give it a clean, high-quality file to start from, which is the single biggest reason one upload looks crisp and another looks soft.
+
+## The short answer
+
+- **Container and codec:** MP4, H.264 (or H.265 if your tools support it)
+- **Resolution:** 1080 × 1920 for vertical, 1920 × 1080 for landscape; 4K if you shot in 4K
+- **Frame rate:** the same as your source (24, 25, 30 or 60 fps)
+- **Bitrate:** roughly 8 to 12 Mbps for 1080p, 35 to 45 Mbps for 4K at 30 fps
+- **Audio:** AAC, 48 kHz, 192 to 320 kbps, stereo
+- **Colour:** Rec. 709, standard dynamic range (SDR) unless you know the platform shows HDR well
+
+## Why each setting matters
+
+### Codec
+H.264 is accepted everywhere and decodes fast on any phone. H.265 makes smaller files at the same quality, which helps upload speed, but some older tools and players still handle it badly.
+
+### Resolution
+Upload at the size the placement shows, or larger. A 720p upload is scaled up by the platform and looks soft next to native 1080p.
+
+### Bitrate
+Too low and fast motion turns blocky before the platform even re-encodes it. Too high is mostly harmless but makes uploads slow. YouTube's own recommended upload settings sit around 8 Mbps for 1080p at 30 fps and 12 Mbps at 60 fps, which is a sensible floor for social too.
+
+### Frame rate
+Converting 25 fps to 30 fps (or the other way) adds stutter. Keep the source rate.
+
+### Audio
+Mix speech so it is clear on a phone speaker and keep the overall level steady. Our [audio guide](/guides/audio-loudness-for-social-video-ads) covers loudness in more detail.
+
+## A quick quality check before you post
+
+1. Watch the export on a phone, not only on a big monitor.
+2. Scrub through fast motion and dark scenes, where compression shows first.
+3. Check that text is still sharp at full screen.
+
+ProteusFlow exports H.264 or H.265 at up to 4K in Rec. 709 colour, so the file you download is a clean starting point for any platform.`,
+  },
+  {
+    slug: "video-ad-hook-first-3-seconds",
+    title: "How to write a video ad hook: what to show in the first 3 seconds",
+    description:
+      "Ten practical hook patterns for short-form video ads, how to test them, and why the first frame and the cover matter as much as the script.",
+    category: "Creative",
+    created_at: GUIDES_V2,
+    body: `On Reels, TikTok and Shorts people decide in about a second whether to keep watching. The rest of the ad only matters if the opening earns it. The opening is called the hook, and it is the cheapest part of an ad to improve.
+
+## What makes a hook work
+
+A good hook does one of three things straight away: shows the result, names the problem, or creates a question the viewer wants answered. It does it visually first, because many people watch with the sound off.
+
+## Ten hook patterns that keep working
+
+1. **Result first:** open on the finished outcome, then show how you got there.
+2. **Call out the viewer:** "If you run a small shop, watch this."
+3. **The common mistake:** "Stop doing this when you…"
+4. **Before and after:** a split screen or quick cut between the two.
+5. **Number promise:** "3 things I wish I knew before…"
+6. **Unexpected movement:** a fast zoom, a drop, a pour, something that moves in the first frame.
+7. **Question on screen:** large text the viewer can read in one glance.
+8. **Social context:** a reaction, a comment or a real customer question (only real ones).
+9. **Show the product in use:** hands and product in the first frame, no logo intro.
+10. **Contrast:** "Everyone says X. Here's what actually happened."
+
+## Rules for the first frame
+
+- Put the subject in the centre third so it survives every crop.
+- Use big, short on-screen text, no more than about six words.
+- Skip slow logo intros. Your logo can sit small in a corner the whole time instead (see [where to put a logo](/guides/add-logo-overlay-to-video-ads)).
+- Make the first frame bright and clear; dark, busy openings get scrolled past.
+
+## Test hooks, not whole ads
+
+The fastest way to learn is to keep the body of the ad the same and change only the first three seconds. Make three to five hook versions, run them side by side with the same budget, and keep the one with the best hold rate and cost per result. Then try new hooks against the winner.
+
+## Don't forget the cover
+
+Where the video shows as a still (profile grids, some feeds, Shorts shelves), the cover does the hook's job. Pick a frame that shows the subject clearly; our guide on [choosing a cover frame](/guides/choose-video-ad-cover-frame) explains how. ProteusFlow lets you pick the cover frame and brand each version before you export the batch.`,
+  },
+  {
+    slug: "color-correction-social-video",
+    title: "Quick colour correction for social videos: exposure, white balance and contrast",
+    description:
+      "A five-minute colour routine that makes phone and camera footage look clean and consistent on Reels, TikTok and Shorts, without a colourist.",
+    category: "Editing",
+    created_at: GUIDES_V2,
+    body: `You don't need a full grade to make social video look professional. Most footage only needs three fixes, in this order, and the same routine works in any editor.
+
+## 1. Exposure first
+
+Get the brightness right before anything else. Faces should sit in the upper-middle of the range: bright, but with detail still visible in the skin. If the sky or a window is pure white with no detail, bring the highlights down.
+
+## 2. White balance second
+
+White things should look white, not orange or blue. Find something neutral in the shot (a wall, a shirt, paper) and adjust temperature and tint until it looks neutral. When clips from different cameras sit next to each other, matching white balance is what makes them look like one video.
+
+## 3. Contrast and saturation last
+
+Add a little contrast so the image doesn't look flat, then a small saturation boost. Phones already add a lot, so go easy: skin turning orange is the first sign of too much.
+
+## Keep it consistent
+
+- Use the same correction on every clip from the same shoot.
+- Export in standard Rec. 709 colour (SDR). HDR footage often looks washed out or too bright after social platforms convert it.
+- Check the result on a phone at normal brightness, where most people will see it.
+
+## Common mistakes
+
+- Crushing the blacks so dark clothing turns into a black blob.
+- Over-sharpening, which looks harsh after the platform compresses the video.
+- Heavy filters that make the product colour wrong; a buyer expects the item to look like the video.
+
+ProteusFlow applies a clean colour and framing polish and exports in Rec. 709, so a batch of files keeps a consistent look. Pair it with the [export settings guide](/guides/best-video-export-settings-social-media) for the sharpest result after upload.`,
+  },
 ];
 
 export function builtInGuide(slug: string): Guide | undefined {
   const guide = BUILT_IN_GUIDES.find((g) => g.slug === slug);
-  return guide ? { ...guide, builtin: true, published: true, created_at: SHIPPED, updated_at: SHIPPED } : undefined;
+  if (!guide) return undefined;
+  const date = guide.created_at || SHIPPED;
+  return { ...guide, builtin: true, published: true, created_at: date, updated_at: date };
 }
 
 interface PublicGuides {
