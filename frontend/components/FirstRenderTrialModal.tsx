@@ -67,7 +67,7 @@ export function FirstRenderTrialModal({
 
   if (!mounted) return null;
 
-  const total = Math.max(1, freeTotal || 3);
+  const total = Math.max(1, freeTotal);
   const left = Math.max(0, Math.min(total, freeRemaining));
   const used = Math.max(0, total - left);
   const shownPlans = plans.length > 0 ? plans : FALLBACK_PLAN_SUMMARIES;
@@ -171,7 +171,7 @@ export function FirstRenderTrialModal({
                     ) : (
                       <>
                         Your batch ({completedCount} {outputNoun}) just finished merging and used all{" "}
-                        <span className="font-semibold text-white">{total} complimentary signup generations</span>.
+                        <span className="font-semibold text-white">{total} complimentary generations</span>.
                         Subscribe to Starter, Pro, or Max below to keep exporting fresh ad variations right away.
                       </>
                     )}
@@ -183,7 +183,7 @@ export function FirstRenderTrialModal({
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="inline-flex items-center gap-1.5 font-medium text-white">
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
-                      Free Signup Trial Progress
+                      Free Trial Progress
                     </span>
                     <span className="font-mono font-semibold text-meta-300">
                       {left}/{total} remaining

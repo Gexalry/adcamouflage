@@ -19,6 +19,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { MetaBadge } from "@/components/ads/MetaLogo";
 import NeonCard from "@/components/NeonCard";
 import type { ActivityEvent } from "@/lib/admin";
 import { timeAgo } from "@/lib/format";
@@ -286,16 +287,23 @@ export function ActivityFeed({ events, hideEmail = false, onSelectUser, onDelete
                 <Icon className="h-3.5 w-3.5" aria-hidden />
               </span>
               <div className="min-w-0 flex-1">
-                {hideEmail ? null : onSelectUser ? (
-                  <button
-                    type="button"
-                    onClick={() => onSelectUser(event.user_id)}
-                    className="block max-w-full truncate text-left text-xs font-semibold text-black dark:text-slate-100 hover:text-meta-600 dark:hover:text-meta-300"
-                  >
-                    {event.email}
-                  </button>
+                {hideEmail ? (
+                  event.source === "meta" ? <MetaBadge /> : null
                 ) : (
-                  <p className="truncate text-xs font-semibold text-black dark:text-slate-100">{event.email}</p>
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {onSelectUser ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectUser(event.user_id)}
+                        className="block min-w-0 max-w-full truncate text-left text-xs font-semibold text-black dark:text-slate-100 hover:text-meta-600 dark:hover:text-meta-300"
+                      >
+                        {event.email}
+                      </button>
+                    ) : (
+                      <p className="min-w-0 truncate text-xs font-semibold text-black dark:text-slate-100">{event.email}</p>
+                    )}
+                    {event.source === "meta" ? <MetaBadge /> : null}
+                  </div>
                 )}
                 <p className="text-xs leading-relaxed text-ink-muted dark:text-slate-300 [overflow-wrap:anywhere]">
                   {event.detail.replace(/^\[[^\]]*\]\s*/, "")}

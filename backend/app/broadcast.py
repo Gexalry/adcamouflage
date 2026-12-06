@@ -304,17 +304,15 @@ def offer_rows(db: Session) -> list[dict[str, Any]]:
 
 
 def free_for(db: Session, user: User) -> int:
-    """Free generations to promise this person: what they have left, or what a new account gets."""
+    """Free generations to promise this person: only what they actually have left.
 
-    from .tokens import free_generations_available, get_free_trial
+    New accounts start with none, so give them first (Admin > Settings > Free
+    generations) and then send the offer.
+    """
 
-    left = free_generations_available(user)
-    if left:
-        return left
-    if user.sub_plan is None and not user.free_generations_granted:
-        trial = get_free_trial(db)
-        return trial["count"] if trial["enabled"] else 0
-    return 0
+    from .tokens import free_generations_available
+
+    return free_generations_available(user)
 
 
 def offer_blocks(

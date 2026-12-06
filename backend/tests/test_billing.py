@@ -213,15 +213,25 @@ def test_public_plans_endpoint_shape():
 # --------------------------------------------------------------------------
 
 
+def _give_free(email: str, count: int = 3) -> None:
+    """What an admin does with Admin > Settings > Free generations > Give."""
+
+    def give(db, user):
+        user.free_generations = count
+        user.free_generations_granted = count
+
+    _with_user(email, give)
+
+
 def test_new_signups_start_on_tokens_with_nothing():
     email = address("fresh")
     me = _signed_in(email).get("/api/v1/auth/me").json()
     assert me["billing_mode"] == "tokens"
     assert me["tokens_usable"] == 0 and me["subscription_active"] is False
-    assert me["free_generations"] == 3
+    assert me["free_generations"] == 0
     user = _load(email)
     assert user.sub_plan is None and user.sub_period_end is None
-    assert user.free_generations == 3
+    assert user.free_generations == 0 and user.free_generations_granted == 0
 
 
 def test_subscribe_grants_tokens_and_a_30_day_period():
@@ -354,6 +364,7 @@ def test_consumption_takes_subscription_tokens_before_topups():
 def test_quote_reports_cost_and_refusals():
     email = address("quote")
     _signed_in(email)
+    _give_free(email)
     with _session() as db:
         user = db.execute(select(User).where(User.email == email)).scalar_one()
         free_quote = quote_batch(db, user, 1, 3)
@@ -373,6 +384,8 @@ def test_quote_reports_cost_and_refusals():
 def test_batches_are_refused_without_tokens_and_charged_with_them(sample_image):
     email = address("paywall")
     client = _signed_in(email)
+    assert _upload(client, sample_image).status_code == 402  # no free generations at signup
+    _give_free(email)
 
     first_free = _upload(client, sample_image, count=1)
     assert first_free.status_code == 202, first_free.text
@@ -795,6 +808,10 @@ def test_cancel_and_resume():
 def test_subscription_payload_for_a_token_user():
     email = address("payload")
     client = _signed_in(email)
+    fresh = client.get("/api/v1/auth/subscription").json()
+    assert fresh["free_generations"] == 0 and fresh["free_generations_total"] == 0
+    assert [a["code"] for a in fresh["alerts"]] == ["no_subscription"]
+    _give_free(email)
     data = client.get("/api/v1/auth/subscription").json()
     assert data["billing_mode"] == "tokens" and data["subscription"] is None
     assert data["balance"] == {
@@ -1074,14 +1091,16 @@ def test_reminder_task_is_scheduled():
     assert entry["schedule"] == 3600.0
 
 
-def test_new_signups_receive_three_free_generations_and_exhaust_cleanly(sample_image, monkeypatch):
+def test_new_signups_get_no_free_generations_and_given_ones_exhaust_cleanly(sample_image, monkeypatch):
     from starlette.requests import Request
     from app import main as main_module
     from app.oauth import find_or_create_user
 
-    # 1. New customer signup receives 3 free generations and zero locked studio features.
+    # 1. New customer signup gets no free generations; an admin can give some.
     email = address("trial-flow")
     client = _signed_in(email)
+    assert client.get("/api/v1/auth/subscription").json()["free_generations"] == 0
+    _give_free(email)
     sub = client.get("/api/v1/auth/subscription").json()
     assert sub["free_generations"] == 3 and sub["free_generations_total"] == 3
     assert sub["locked_features"] == []
@@ -1096,7 +1115,7 @@ def test_new_signups_receive_three_free_generations_and_exhaust_cleanly(sample_i
     assert aff_res.status_code == 201, aff_res.text
     assert _load(aff_email).free_generations == 0
 
-    # 3. Google OAuth new customer receives 3 free generations.
+    # 3. Google OAuth new customer gets none either.
     oauth_email = address("trial-oauth")
     req = Request({"type": "http", "headers": [], "client": ("127.0.0.1", 1234)})
     with _session() as db:
@@ -1109,7 +1128,7 @@ def test_new_signups_receive_three_free_generations_and_exhaust_cleanly(sample_i
             email_verified=True,
             name="OAuth Trial",
         )
-        assert opened is True and oauth_user.free_generations == 3
+        assert opened is True and oauth_user.free_generations == 0
 
     # 4. Requesting more than 3 free generations fails without deducting.
     too_many = _upload(client, sample_image, count=2, variants=2)
@@ -1157,6 +1176,7 @@ def test_failed_free_trial_render_refunds_once_and_cancel_does_not(sample_image,
 
     email = address("trial-refund")
     client = _signed_in(email)
+    _give_free(email)
     created = _upload(client, sample_image, count=2)
     assert created.status_code == 202, created.text
     failed_id, cancelled_id = [a["id"] for a in created.json()["accepted"]]

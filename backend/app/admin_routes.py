@@ -113,6 +113,9 @@ class AdminUser(BaseModel):
     sub_plan: str | None = None
     sub_period_end: datetime | None = None
     subscription_active: bool = False
+    # "meta" for sign-ups from Facebook / Instagram ads, and their UTM tags.
+    signup_source: str = ""
+    signup_utm: str = ""
 
 
 class UserPage(BaseModel):
@@ -134,6 +137,8 @@ class Activity(BaseModel):
     kind: str
     detail: str
     created_at: datetime
+    # The person's sign-up source ("meta" for Meta ads), for the badge and filter.
+    source: str = ""
 
 
 class UserDetail(BaseModel):
@@ -507,6 +512,8 @@ def _row(
         sub_plan=user.sub_plan,
         sub_period_end=user.sub_period_end,
         subscription_active=subscription_active(user),
+        signup_source=user.signup_source or "",
+        signup_utm=user.signup_utm or "",
     )
 
 
@@ -517,9 +524,9 @@ def _load(db: Session, user_id: int) -> User:
     return user
 
 
-def _activity(db: Session, limit: int, user_id: int | None = None, kind: str = "") -> list[Activity]:
+def _activity(db: Session, limit: int, user_id: int | None = None, kind: str = "", source: str = "") -> list[Activity]:
     query = (
-        select(ActivityEvent, User.email)
+        select(ActivityEvent, User.email, User.signup_source)
         .join(User, User.id == ActivityEvent.user_id)
         .order_by(ActivityEvent.created_at.desc(), ActivityEvent.id.desc())
         .limit(max(1, min(limit, 500)))
@@ -528,6 +535,8 @@ def _activity(db: Session, limit: int, user_id: int | None = None, kind: str = "
         query = query.where(ActivityEvent.user_id == user_id)
     if kind:
         query = query.where(ActivityEvent.kind == kind)
+    if source:
+        query = query.where(User.signup_source == ("" if source == "other" else source))
     return [
         Activity(
             id=event.id,
@@ -536,8 +545,9 @@ def _activity(db: Session, limit: int, user_id: int | None = None, kind: str = "
             kind=event.kind,
             detail=event.detail,
             created_at=event.created_at,
+            source=signup_source or "",
         )
-        for event, email in db.execute(query).all()
+        for event, email, signup_source in db.execute(query).all()
     ]
 
 
@@ -850,7 +860,8 @@ def update_billing_config(
 
 
 class FreeTrialIn(BaseModel):
-    enabled: bool
+    # On: sign-ups from Meta ads get `count` free generations. Nobody else gets them at sign-up.
+    enabled: bool = True
     count: int = Field(ge=0, le=20)
 
 
@@ -872,7 +883,7 @@ def update_free_trial(payload: FreeTrialIn, admin: User = Depends(require_admin)
     save_free_trial(db, enabled=payload.enabled, count=payload.count)
     db.commit()
     state = "on" if payload.enabled else "off"
-    log_activity(db, admin.id, "admin", f"Free generations {state}, {payload.count} per new account")
+    log_activity(db, admin.id, "admin", f"Free generations for Meta ad sign-ups {state}, {payload.count} each")
     return _free_trial_out(db)
 
 
@@ -1453,8 +1464,10 @@ def sales(
 # --------------------------------------------------------------------------
 
 
-def _user_query(q: str, plan: str, state: str):
+def _user_query(q: str, plan: str, state: str, source: str = ""):
     query = select(User)
+    if source:
+        query = query.where(User.signup_source == ("" if source == "other" else source))
     needle = q.strip().lower()
     if needle:
         like = f"%{needle}%"
@@ -1478,12 +1491,13 @@ def list_users(
     q: str = "",
     plan: str = "",
     state: str = "",
+    source: str = "",
     sort: str = "newest",
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ) -> UserPage:
-    query = _user_query(q, plan, state)
+    query = _user_query(q, plan, state, source)
     total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
 
     order = {
@@ -1503,8 +1517,10 @@ def list_users(
 
 
 @router.get("/users/export.csv")
-def export_users(q: str = "", plan: str = "", state: str = "", db: Session = Depends(get_db)) -> Response:
-    users = db.execute(_user_query(q, plan, state).order_by(User.created_at.asc())).scalars().all()
+def export_users(
+    q: str = "", plan: str = "", state: str = "", source: str = "", db: Session = Depends(get_db)
+) -> Response:
+    users = db.execute(_user_query(q, plan, state, source).order_by(User.created_at.asc())).scalars().all()
     totals = _batch_totals(db, [u.id for u in users])
     plans_now = get_plans(db)
 
@@ -1514,6 +1530,7 @@ def export_users(q: str = "", plan: str = "", state: str = "", db: Session = Dep
         [
             "id", "email", "name", "plan", "price", "monthly_limit", "used_this_month",
             "batches", "files_total", "status", "admin", "plan_ends", "joined", "last_active", "notes",
+            "signup_source", "utm",
         ]
     )
     for user in users:
@@ -1528,6 +1545,7 @@ def export_users(q: str = "", plan: str = "", state: str = "", db: Session = Dep
                 row.plan_expires_at.isoformat() if row.plan_expires_at else "",
                 row.created_at.isoformat(), last_active.isoformat() if last_active else "",
                 (row.admin_notes or "").replace("\n", " "),
+                row.signup_source, row.signup_utm,
             ]
         )
     stamp = _now().strftime("%Y-%m-%d")
@@ -1817,9 +1835,10 @@ def audit_log(
 def activity(
     limit: int = Query(default=50, ge=1, le=500),
     kind: str = "",
+    source: str = "",
     db: Session = Depends(get_db),
 ) -> list[Activity]:
-    return _activity(db, limit, kind=kind)
+    return _activity(db, limit, kind=kind, source=source)
 
 
 class ActivityDeleteIn(BaseModel):

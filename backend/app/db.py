@@ -97,11 +97,15 @@ class User(Base):
     sub_tokens_per_generation: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Whop recurring membership id (`mem_...`) from the customer's subscription checkout.
     whop_membership_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
-    # Complimentary generations granted once to new sign-ups before their first paid plan.
+    # Complimentary generations an admin gave this account before its first paid plan (sign-ups get none).
     free_generations: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     # Free generations ever granted to this account (sign-up plus the one-time
     # grant to existing accounts), so a grant is never given twice.
     free_generations_granted: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    # Where the account came from at sign-up: "meta" (Facebook / Instagram ads) or "" (see app/ad_source.py),
+    # plus the ad's UTM tags for the admin.
+    signup_source: Mapped[str] = mapped_column(String(24), default="", server_default="", nullable=False, index=True)
+    signup_utm: Mapped[str] = mapped_column(String(300), default="", server_default="", nullable=False)
 
     # Set when the user unsubscribes from group emails (Admin > Customer
     # emails > Send to a group). Account emails (welcome, receipts,
@@ -779,6 +783,8 @@ _ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("referrals", "signup_reward_given_at", "TIMESTAMP WITH TIME ZONE"),
     ("referrals", "signup_reward_referrer_id", "INTEGER"),
     ("email_campaigns", "big_button", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("users", "signup_source", "VARCHAR(24) NOT NULL DEFAULT ''"),
+    ("users", "signup_utm", "VARCHAR(300) NOT NULL DEFAULT ''"),
 ]
 
 

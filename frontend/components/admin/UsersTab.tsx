@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AddUserDialog from "@/components/admin/AddUserDialog";
 import UsageMeter from "@/components/UsageMeter";
 import NeonCard from "@/components/NeonCard";
+import { MetaBadge } from "@/components/ads/MetaLogo";
 import { exportUsersUrl, listUsers, type AdminUser, type PlanInfo, type UserPage } from "@/lib/admin";
 import { formatMoney, timeAgo } from "@/lib/format";
 
@@ -36,6 +37,7 @@ export function UsersTab({ plans, currency, refreshKey, onSelectUser, onChanged,
   const [query, setQuery] = useState(initialQuery);
   const [plan, setPlan] = useState("");
   const [state, setState] = useState("");
+  const [source, setSource] = useState("");
   const [sort, setSort] = useState("newest");
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<UserPage | null>(null);
@@ -48,7 +50,7 @@ export function UsersTab({ plans, currency, refreshKey, onSelectUser, onChanged,
     const mine = ++ticket.current;
     setLoading(true);
     try {
-      const result = await listUsers({ q: query, plan, state, sort }, offset, PAGE_SIZE);
+      const result = await listUsers({ q: query, plan, state, sort, source }, offset, PAGE_SIZE);
       if (mine === ticket.current) {
         setPage(result);
         setError(null);
@@ -58,7 +60,7 @@ export function UsersTab({ plans, currency, refreshKey, onSelectUser, onChanged,
     } finally {
       if (mine === ticket.current) setLoading(false);
     }
-  }, [query, plan, state, sort, offset]);
+  }, [query, plan, state, sort, source, offset]);
 
   useEffect(() => {
     // Debounced so typing in the search box does not fire a request per key.
@@ -96,7 +98,7 @@ export function UsersTab({ plans, currency, refreshKey, onSelectUser, onChanged,
               </button>
               <a
                 className="btn-ghost flex-1 sm:flex-none"
-                href={exportUsersUrl({ q: query, plan, state })}
+                href={exportUsersUrl({ q: query, plan, state, source })}
                 download
               >
                 <Download className="h-4 w-4" aria-hidden />
@@ -104,7 +106,7 @@ export function UsersTab({ plans, currency, refreshKey, onSelectUser, onChanged,
               </a>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <select className="field" value={plan} onChange={(e) => resetPage(setPlan)(e.target.value)} aria-label="Plan">
               <option value="">All plans</option>
               {plans.map((p) => (
@@ -119,6 +121,11 @@ export function UsersTab({ plans, currency, refreshKey, onSelectUser, onChanged,
               <option value="suspended">Suspended</option>
               <option value="expired">Plan expired</option>
               <option value="admins">Admins</option>
+            </select>
+            <select className="field" value={source} onChange={(e) => resetPage(setSource)(e.target.value)} aria-label="Came from">
+              <option value="">All sources</option>
+              <option value="meta">Meta ads</option>
+              <option value="other">Not from Meta ads</option>
             </select>
             <select className="field" value={sort} onChange={(e) => resetPage(setSort)(e.target.value)} aria-label="Sort">
               <option value="newest">Newest</option>
@@ -150,7 +157,10 @@ export function UsersTab({ plans, currency, refreshKey, onSelectUser, onChanged,
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-black dark:text-slate-100">{user.email}</p>
+                        <p className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-sm font-semibold text-black dark:text-slate-100">{user.email}</span>
+                          {user.signup_source === "meta" ? <MetaBadge compact /> : null}
+                        </p>
                         <p className="text-xs text-ink-faint dark:text-slate-500">
                           {user.plan_label} · active {timeAgo(user.last_seen_at ?? user.last_login_at)}
                         </p>
@@ -191,6 +201,11 @@ export function UsersTab({ plans, currency, refreshKey, onSelectUser, onChanged,
                           {user.email}
                         </button>
                         <div className="mt-0.5 flex items-center gap-2">
+                          {user.signup_source === "meta" ? (
+                            <span title={user.signup_utm ? `Meta ads · ${user.signup_utm}` : "Meta ads"}>
+                              <MetaBadge />
+                            </span>
+                          ) : null}
                           {user.display_name ? <span className="truncate text-xs text-ink-faint dark:text-slate-500">{user.display_name}</span> : null}
                           <StatusChips user={user} />
                         </div>

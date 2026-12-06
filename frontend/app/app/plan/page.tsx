@@ -508,8 +508,8 @@ export default function PlanPage() {
                         <Sparkles className="h-3.5 w-3.5 text-meta-600" aria-hidden />
                         {(sub.free_generations ?? 0) > 0
                           ? `Free trial active · ${sub.free_generations} free ${(sub.free_generations ?? 0) === 1 ? "generation" : "generations"} ready`
-                          : sub.batches_total > 0
-                            ? "All 3 free generations used · Activate a plan to continue"
+                          : sub.batches_total > 0 && (sub.free_generations_total ?? 0) > 0
+                            ? `All ${sub.free_generations_total} free generations used · Activate a plan to continue`
                             : "Quick guide · How your plan fixes rejected ads"}
                       </p>
                       <p className="leading-relaxed text-ink-muted">
@@ -517,7 +517,7 @@ export default function PlanPage() {
                           <>
                             You have{" "}
                             <strong className="font-semibold text-black">
-                              {sub.free_generations} of {sub.free_generations_total ?? 3} free generations
+                              {sub.free_generations} of {Math.max(sub.free_generations ?? 0, sub.free_generations_total ?? 0)} free generations
                             </strong>{" "}
                             to test the studio right now. When you&apos;re ready to scale, choose Starter, Pro, or Max
                             below to unlock full monthly volume — Pro &amp; Max include our full AI Layer Engine across

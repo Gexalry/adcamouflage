@@ -152,42 +152,40 @@ def test_old_saved_rewards_move_to_200_and_400():
 # --------------------------------------------------------------------------
 
 
-def test_admin_controls_free_generations_and_grants_existing_accounts_once(admin):
+def test_new_signups_get_none_and_admin_gives_them_once(admin):
     assert admin.get("/api/v1/admin/free-trial").json()["count"] == 3
 
-    old_email = address("oldtimer")
-    joined(old_email, ip="10.6.0.1", device="dev-old")
+    fresh_email = address("fresh-signup")
+    joined(fresh_email, ip="10.6.0.1", device="dev-old")
     with session() as db:
-        user = user_of(db, old_email)
-        user.free_generations = 0
-        user.free_generations_granted = 0  # an account made before free generations existed
-        db.commit()
+        user = user_of(db, fresh_email)
+        assert user.free_generations == 0 and user.free_generations_granted == 0
     used_email = address("used-up")
     joined(used_email, ip="10.6.0.2", device="dev-used")
     with session() as db:
         user = user_of(db, used_email)
-        user.free_generations = 0  # spent its 3
+        user.free_generations = 0
+        user.free_generations_granted = 3  # was given 3 and spent them
         db.commit()
 
     out = admin.post("/api/v1/admin/free-trial/grant-existing").json()
     assert out["given"] >= 1
     with session() as db:
-        assert user_of(db, old_email).free_generations == 3
+        assert user_of(db, fresh_email).free_generations == 3
         assert user_of(db, used_email).free_generations == 0
     assert admin.post("/api/v1/admin/free-trial/grant-existing").json()["given"] == 0
     with session() as db:
-        assert user_of(db, old_email).free_generations == 3
+        assert user_of(db, fresh_email).free_generations == 3
 
-    assert admin.put("/api/v1/admin/free-trial", json={"enabled": True, "count": 5}).json()["count"] == 5
+    # The count only changes what the admin gives; sign-ups still get nothing.
+    assert admin.put("/api/v1/admin/free-trial", json={"count": 5}).json()["count"] == 5
     five = address("five")
     joined(five, ip="10.6.0.3", device="dev-five")
     with session() as db:
-        assert user_of(db, five).free_generations == 5
-    admin.put("/api/v1/admin/free-trial", json={"enabled": False, "count": 5})
-    none = address("none")
-    joined(none, ip="10.6.0.4", device="dev-none")
+        assert user_of(db, five).free_generations == 0
+    admin.post("/api/v1/admin/free-trial/grant-existing")
     with session() as db:
-        assert user_of(db, none).free_generations == 0
+        assert user_of(db, five).free_generations == 5
         tokens.save_free_trial(db, enabled=True, count=3)
         db.commit()
 
@@ -213,7 +211,10 @@ def test_follow_up_email_shows_free_box_old_prices_and_big_button(admin):
     email = address("lead")
     joined(email, ip="10.8.0.1", device="dev-lead")
     with session() as db:
-        uid = user_of(db, email).id
+        user = user_of(db, email)
+        user.free_generations = user.free_generations_granted = 3  # given by the admin
+        db.commit()
+        uid = user.id
     people = admin.get("/api/v1/admin/emails/groups").json()["people"]
     assert "free_left" in next(p for p in people if p["id"] == uid)["groups"]
 

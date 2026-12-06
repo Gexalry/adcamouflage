@@ -37,7 +37,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import account_security as security
-from . import affiliates, mailer, meta_capi
+from . import ad_source, affiliates, mailer, meta_capi
 from .accounts import (
     create_session_token,
     is_admin,
@@ -233,13 +233,17 @@ def find_or_create_user(
     if not registration_open(db):
         raise OAuthFailure("closed", "registration closed")
     role = "affiliate" if account_role == "affiliate" and email not in settings.admin_emails else "customer"
+    source, utm = ad_source.from_request(request)
+    free_count = signup_free_generations(db, role, source)
     user = User(
         email=email,
         password_hash=security.NO_PASSWORD,
         display_name=(name or "").strip()[:120] or None,
         billing_mode=TOKENS,
-        free_generations=signup_free_generations(db, role),
-        free_generations_granted=signup_free_generations(db, role),
+        free_generations=free_count,
+        free_generations_granted=free_count,
+        signup_source=source,
+        signup_utm=utm,
         account_role=role,
         email_verified=True,
     )
@@ -254,7 +258,8 @@ def find_or_create_user(
         raise OAuthFailure("failed", "account was opened twice at once")
     db.refresh(user)
     logger.info("registered user %s with %s", user.id, provider)
-    log_activity(db, user.id, "signup", f"Signed up with {label} on the {user.plan} plan")
+    from_ad = " · from Meta ads" if source == ad_source.META else ""
+    log_activity(db, user.id, "signup", f"Signed up with {label} on the {user.plan} plan{from_ad}")
     from . import meta_capi
 
     try:

@@ -175,6 +175,7 @@ export default function HistoryPage() {
   useEffect(() => {
     if (!user || user.billing_mode !== "tokens" || user.subscription_active) return;
     if (sub?.subscription) return;
+    if ((sub?.free_generations_total ?? 0) <= 0) return; // never given free generations
     const completedBatch = Object.values(details).find((b) => b && !isBatchActive(b) && b.completed > 0);
     if (!completedBatch) return;
     const seenKey = `proteusflow:first_render_popup_seen:${user.id}`;
@@ -385,7 +386,7 @@ export default function HistoryPage() {
       <FirstRenderTrialModal
         open={firstRenderOpen}
         freeRemaining={sub?.free_generations ?? user?.free_generations ?? 0}
-        freeTotal={sub?.free_generations_total ?? 3}
+        freeTotal={sub?.free_generations_total ?? 0}
         plans={sub?.token_plans ?? []}
         currency={sub?.currency ?? "USD"}
         completedCount={firstRenderCompleted}

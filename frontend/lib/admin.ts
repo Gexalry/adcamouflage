@@ -34,6 +34,10 @@ export interface AdminUser {
   sub_plan: string | null;
   sub_period_end: string | null;
   subscription_active: boolean;
+  /** "meta" for sign-ups from Facebook / Instagram ads (older APIs leave it out). */
+  signup_source?: string;
+  /** The ad's UTM tags, e.g. "source=facebook campaign=winter". */
+  signup_utm?: string;
 }
 
 export interface UserPage {
@@ -55,6 +59,8 @@ export interface ActivityEvent {
   kind: string;
   detail: string;
   created_at: string;
+  /** The person's sign-up source: "meta" for Meta ads, "" otherwise. */
+  source?: string;
 }
 
 export interface UserDetail {
@@ -212,8 +218,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const getOverview = () => call<Overview>("/overview");
 export const getPlans = () => call<PlanInfo[]>("/plans");
-export const getActivity = (limit = 50, kind = "") =>
-  call<ActivityEvent[]>(`/activity?limit=${limit}&kind=${encodeURIComponent(kind)}`);
+export const getActivity = (limit = 50, kind = "", source = "") =>
+  call<ActivityEvent[]>(
+    `/activity?limit=${limit}&kind=${encodeURIComponent(kind)}&source=${encodeURIComponent(source)}`,
+  );
 /** Removes lines from the activity log only; tokens, payments and batches are untouched. */
 export const deleteActivity = (ids: number[]) =>
   call<{ deleted: number }>("/activity/delete", { method: "POST", body: JSON.stringify({ ids }) });
@@ -237,16 +245,19 @@ export interface UserFilters {
   plan: string;
   state: string;
   sort: string;
+  /** "meta" (Meta ads), "other", or "" for everyone. */
+  source?: string;
 }
 
 export function listUsers(filters: UserFilters, offset = 0, limit = 50) {
-  const params = new URLSearchParams({ ...filters, offset: String(offset), limit: String(limit) });
+  const params = new URLSearchParams({ ...filters, source: filters.source ?? "", offset: String(offset), limit: String(limit) });
   return call<UserPage>(`/users?${params.toString()}`);
 }
 
 /** Same-origin link; the session cookie authorises the download. */
 export function exportUsersUrl(filters: Omit<UserFilters, "sort">): string {
-  return `${API_BASE}/api/v1/admin/users/export.csv?${new URLSearchParams(filters).toString()}`;
+  const params = new URLSearchParams({ ...filters, source: filters.source ?? "" });
+  return `${API_BASE}/api/v1/admin/users/export.csv?${params.toString()}`;
 }
 
 export function createUser(user: { email: string; display_name?: string; plan?: string; password?: string }) {
@@ -601,7 +612,7 @@ type GroupMessage = { subject: string; body: string; button: string; big_button?
 export const saveEmailOffer = (was: Record<string, number>) =>
   call<EmailOffer>("/emails/groups/offer", { method: "PUT", body: JSON.stringify({ was }) });
 
-/** Free generations every new account gets, no plan needed (Admin > Settings). */
+/** Free generations an admin can give to accounts without a plan (Admin > Settings). New sign-ups get none. */
 export interface FreeTrialConfig {
   enabled: boolean;
   count: number;

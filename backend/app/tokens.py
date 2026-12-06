@@ -429,10 +429,17 @@ def save_free_trial(db: Session, *, enabled: bool, count: int) -> dict[str, Any]
     return get_free_trial(db)
 
 
-def signup_free_generations(db: Session, role: str = "customer") -> int:
-    """Free generations a new account starts with (0 for partners, admins, or when switched off)."""
+def signup_free_generations(db: Session, role: str = "customer", source: str = "") -> int:
+    """Free generations a new account starts with.
 
-    if role != "customer":
+    Only customers who came from Meta (Facebook / Instagram) ads get them, when
+    Admin > Settings > Free generations is on. Everyone else starts with none;
+    an admin can still give them by hand.
+    """
+
+    from .ad_source import META
+
+    if role != "customer" or source != META:
         return 0
     trial = get_free_trial(db)
     return trial["count"] if trial["enabled"] else 0
@@ -464,9 +471,8 @@ def count_free_trial_candidates(db: Session) -> int:
 def grant_free_trial_to_existing(db: Session) -> int:
     """One-time grant: give every waiting account its free generations. Safe to repeat. Commits."""
 
-    trial = get_free_trial(db)
-    count = trial["count"]
-    if not trial["enabled"] or count <= 0:
+    count = get_free_trial(db)["count"]
+    if count <= 0:
         return 0
     granted = 0
     for user in db.execute(free_trial_candidates(db)).scalars().all():
@@ -481,23 +487,6 @@ def grant_free_trial_to_existing(db: Session) -> int:
             db.add(ActivityEvent(user_id=user.id, kind="trial_grant", detail=f"Given {count} free generations"))
     db.commit()
     return granted
-
-
-def ensure_free_trial_backfill(db: Session) -> None:
-    """On first start with this release: give existing no-plan accounts their free generations once."""
-
-    key = "migration.free_trial_existing_v1"
-    if get_setting(db, key, False):
-        return
-    try:
-        given = grant_free_trial_to_existing(db)
-        set_setting(db, key, True)
-        db.commit()
-        if given:
-            logger.info("gave free generations to %s existing accounts", given)
-    except Exception:  # noqa: BLE001 - never block start-up
-        db.rollback()
-        logger.warning("free generation backfill failed; it will retry on the next start", exc_info=True)
 
 
 def free_generations_available(user: User) -> int:
