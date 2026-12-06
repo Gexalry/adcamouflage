@@ -20,7 +20,7 @@ import { loadPublishedContent } from "@/lib/siteContent";
 import { publishedFaqs } from "@/components/landing/faqData";
 import { jsonLd, siteUrl } from "@/lib/seo";
 import type { SiteContent } from "@/lib/siteContent";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_SLOGAN, SITE_TITLE, SUPPORT_EMAIL, sharePreview, socialProfiles } from "@/lib/site";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_SLOGAN, SITE_TITLE, SUPPORT_EMAIL, sharePreview, socialLinks, socialProfiles } from "@/lib/site";
 import type { PublicPricing, TokenPlanCard, TopupTable } from "@/lib/types";
 
 // Admin > Landing page > Tab & SEO can replace the title, description and tab icon.
@@ -257,7 +257,7 @@ export default async function LandingPage() {
         <OurStory />
         <AffiliateSection program={affiliateProgram} />
       </main>
-      <SiteFooter />
+      <SiteFooter social={socialLinks()} />
     </ContentProvider>
   );
 }

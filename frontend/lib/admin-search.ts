@@ -119,6 +119,7 @@ export const ADMIN_SEARCH_INDEX: AdminSearchEntry[] = [
   e("landing", "Shape & behaviour", "theme roundness animation scrollbar", "Colours & fonts"),
   e("landing", "Custom CSS", "theme style", "Colours & fonts"),
   e("landing", "Reviews", "testimonials customers"),
+  e("landing", "Footer", "instagram facebook social media links icons pages"),
   e("landing", "Tab & SEO", "title description link preview google favicon"),
   e("workspace", "Colours", "theme accent design", "Colours & fonts"),
   e("workspace", "Fonts", "theme typography design", "Colours & fonts"),

@@ -50,10 +50,28 @@ export const SITE_KEYWORDS = [
  * those profiles to the site and show them in a brand panel.
  */
 export function socialProfiles(): string[] {
-  return (process.env.SOCIAL_PROFILES || "")
+  const urls = (process.env.SOCIAL_PROFILES || "")
     .split(/[\s,]+/)
     .map((url) => url.trim())
     .filter((url) => /^https:\/\/[^\s"<>]+$/i.test(url));
+  if (!urls.some((url) => /instagram\.com/i.test(url))) urls.push(INSTAGRAM_URL);
+  return urls;
+}
+
+/** The brand's Instagram page, shown as an icon in the landing footer. */
+export const INSTAGRAM_URL = "https://www.instagram.com/proteus_flow/";
+
+/** The brand's Facebook page. Empty until it is known: the footer then takes it
+ *  from SOCIAL_PROFILES, or from Admin > Landing page > Footer. */
+export const FACEBOOK_URL = "";
+
+/** The Instagram and Facebook links for the footer icons, from SOCIAL_PROFILES when it has them. */
+export function socialLinks(): { instagram: string; facebook: string } {
+  const urls = socialProfiles();
+  return {
+    instagram: urls.find((url) => /instagram\.com/i.test(url)) || INSTAGRAM_URL,
+    facebook: urls.find((url) => /(facebook|fb)\.com/i.test(url)) || FACEBOOK_URL,
+  };
 }
 
 /**

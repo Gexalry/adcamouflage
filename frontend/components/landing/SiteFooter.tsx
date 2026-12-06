@@ -9,7 +9,7 @@ import { openCookieSettings } from "@/components/MetaPixel";
 import { CmsLink, CmsSection, T } from "@/components/cms/Cms";
 import { useCms } from "@/components/cms/ContentProvider";
 import { EASE } from "@/components/landing/primitives";
-import { SUPPORT_EMAIL } from "@/lib/site";
+import { FACEBOOK_URL, INSTAGRAM_URL, SUPPORT_EMAIL } from "@/lib/site";
 
 const NAME = "ProteusFlow";
 
@@ -84,7 +84,65 @@ function Wordmark() {
   );
 }
 
-export function SiteFooter() {
+type SocialKind = "instagram" | "facebook";
+
+function SocialIcon({ kind }: { kind: SocialKind }) {
+  if (kind === "instagram") {
+    return (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+        <rect x="3" y="3" width="18" height="18" rx="5" />
+        <circle cx="12" cy="12" r="4.2" />
+        <circle cx="17.4" cy="6.6" r="1.1" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
+      <path d="M13.5 21v-7.6h2.6l.4-3h-3V8.5c0-.9.3-1.5 1.5-1.5h1.6V4.3c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21h3.1Z" />
+    </svg>
+  );
+}
+
+/**
+ * Instagram and Facebook icons. Each opens the page in a new tab. The address
+ * can be changed in Admin > Landing page (Footer); an empty one hides its icon.
+ */
+function SocialLinks({ links }: { links: Record<SocialKind, string> }) {
+  const cms = useCms();
+  const items: { kind: SocialKind; label: string }[] = [
+    { kind: "instagram", label: "Instagram" },
+    { kind: "facebook", label: "Facebook" },
+  ];
+  const shown = items
+    .map(({ kind, label }) => {
+      const key = `footer.social.${kind}`;
+      const value = cms.link(key, { href: links[kind], label }, `${label} page`);
+      const href = (value.href || links[kind] || "").trim();
+      return { kind, key, label: value.label || label, href };
+    })
+    .filter((item) => item.href && !cms.hidden(item.key));
+  if (!shown.length) return null;
+  return (
+    <div className="mt-5 flex items-center gap-3">
+      {shown.map((item) => (
+        <a
+          key={item.kind}
+          href={item.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`ProteusFlow on ${item.label}`}
+          title={item.label}
+          {...cms.mark(item.key)}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/75 transition hover:-translate-y-0.5 hover:border-meta-400 hover:bg-meta-500/20 hover:text-white"
+        >
+          <SocialIcon kind={item.kind} />
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function SiteFooter({ social }: { social?: Partial<Record<SocialKind, string>> } = {}) {
   const cms = useCms();
   const columns = cms.list("footer.columns", COLUMNS, "Link columns", COLUMNS.map((c) => c.title));
   const name = cms.text("brand.name", NAME, "text", "Brand name");
@@ -115,6 +173,7 @@ export function SiteFooter() {
                 {SUPPORT_EMAIL}
               </a>
             </p>
+            <SocialLinks links={{ instagram: social?.instagram ?? INSTAGRAM_URL, facebook: social?.facebook ?? FACEBOOK_URL }} />
             <CmsLink
               k="footer.cta"
               href="/login"
