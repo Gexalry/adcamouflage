@@ -3,13 +3,14 @@
 import { Gift, Loader2, Save, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import MetaLogo from "@/components/ads/MetaLogo";
 import NeonCard from "@/components/NeonCard";
 import { getFreeTrial, grantFreeTrialToExisting, saveFreeTrial, type FreeTrialConfig } from "@/lib/admin";
 
 const label = "block text-xs font-medium text-black/70 dark:text-slate-300";
 const faint = "text-[11px] leading-relaxed text-ink-faint dark:text-slate-500";
 
-/** Admin > Settings > Free generations: what every new account can try without a plan. */
+/** Admin > Settings > Free generations: only sign-ups from Meta ads get them; others can be given them by hand. */
 export default function FreeTrialCard() {
   const [data, setData] = useState<FreeTrialConfig | null>(null);
   const [enabled, setEnabled] = useState(true);
@@ -51,8 +52,9 @@ export default function FreeTrialCard() {
         <h2 className="text-sm font-semibold tracking-tight text-black dark:text-slate-100">Free generations</h2>
       </div>
       <p className="mb-4 text-xs text-ink-faint dark:text-slate-500">
-        Every customer account can try the studio for free before choosing a plan. Each generation is one output file.
-        They are given once per account and stop counting once the customer subscribes.
+        Only people who sign up after clicking a Meta (Facebook / Instagram) ad get free generations; they see a
+        popup offering them. Everyone else starts with none, but you can give them by hand below. Each generation is
+        one output file. They are given once per account and stop counting once the customer subscribes.
       </p>
 
       {!data ? (
@@ -67,7 +69,8 @@ export default function FreeTrialCard() {
                 checked={enabled}
                 onChange={(e) => setEnabled(e.target.checked)}
               />
-              Give free generations to new accounts
+              <MetaLogo className="h-3 w-3.5" />
+              Give free generations to sign-ups from Meta ads
             </label>
             <label className={label}>
               Free generations per account
@@ -99,18 +102,18 @@ export default function FreeTrialCard() {
 
           <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-black/10 pt-4 dark:border-white/10">
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-black dark:text-slate-100">Give them to existing accounts</p>
+              <p className="text-xs font-semibold text-black dark:text-slate-100">Give them to accounts without a plan</p>
               <p className={faint}>
                 {data.waiting
                   ? `${data.waiting} existing ${data.waiting === 1 ? "account has" : "accounts have"} no plan and never got free generations.`
-                  : "Every existing account without a plan already has them."}{" "}
+                  : "Every account without a plan already has them."}{" "}
                 Accounts that already used theirs, or that have a plan, are skipped. Safe to press more than once.
               </p>
             </div>
             <button
               type="button"
               className="btn-ghost !text-xs"
-              disabled={busy !== null || !data.waiting || !data.enabled}
+              disabled={busy !== null || !data.waiting || !data.count}
               onClick={() =>
                 void run("grant", async () => {
                   const next = await grantFreeTrialToExisting();

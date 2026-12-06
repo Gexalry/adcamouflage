@@ -308,7 +308,7 @@ KNOWLEDGE_TOPICS: list[KnowledgeTopic] = [
         ],
         answer=(
             "### Free Trial, Tokens, Plans & Automatic Refunds\n"
-            "- **3 Free Signup Generations**: Every new customer account receives **3 free generations** to test ProteusFlow. Once those are used, subscribe to **Starter ($29/mo)**, **Pro ($69/mo)**, or **Max ($115/mo)** on `/app/plan` to continue.\n"
+            "- **Getting Started**: Subscribe to **Starter**, **Pro**, or **Max** on `/app/plan` to start generating. If our team gave your account free generations, they are used first and shown on your plan page.\n"
             "- **How Token Cost is Calculated**:\n"
             "  `Total Cost = Queued Files × Variants per File × Tokens per Generation`\n"
             "- **Automatic Refunds**: If any file fails to export or you cancel a pending job in the queue before completion, its tokens (or failed free-trial slot) are **automatically refunded**.\n"

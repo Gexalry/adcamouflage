@@ -32,7 +32,7 @@ from .accounts import (
     verify_password,
 )
 from . import account_security as security
-from . import affiliates, mailer, meta_capi
+from . import ad_source, affiliates, mailer, meta_capi
 from .activity import log_activity
 from .app_settings import announcement, registration_open
 from .config import settings
@@ -134,6 +134,8 @@ class UserProfile(BaseModel):
     tokens_usable: int = 0
     subscription_active: bool = False
     free_generations: int = 0
+    # "meta" when the account signed up from a Facebook / Instagram ad (app/ad_source.py).
+    signup_source: str = ""
     # True for accounts made with Google until a password is set.
     social_only: bool = False
 
@@ -160,6 +162,7 @@ class UserProfile(BaseModel):
             tokens_usable=usable_tokens(db, payer),
             subscription_active=subscription_active(payer),
             free_generations=free_generations_available(payer),
+            signup_source=user.signup_source or "",
             social_only=not security.has_password(user),
         )
 
@@ -297,6 +300,7 @@ def register(
     role = "affiliate" if payload.account_role == "affiliate" and email not in settings.admin_emails else "customer"
     needs_code = verification_on()
 
+    source, utm = ad_source.from_request(request)
     existing = get_user_by_email(db, email)
     if existing is not None:
         if existing.email_verified or not needs_code or not existing.is_active:
@@ -310,7 +314,9 @@ def register(
             if role != "customer":
                 existing.free_generations = 0
             elif not existing.free_generations_granted:
-                existing.free_generations = signup_free_generations(db, role)
+                if source and not existing.signup_source:
+                    existing.signup_source, existing.signup_utm = source, utm
+                existing.free_generations = signup_free_generations(db, role, existing.signup_source)
                 existing.free_generations_granted = existing.free_generations
         existing.token_version += 1
         db.commit()
@@ -319,7 +325,7 @@ def register(
         response.status_code = status.HTTP_202_ACCEPTED
         return RegisterPending(email=email)
 
-    free_count = signup_free_generations(db, role)
+    free_count = signup_free_generations(db, role, source)
     user = User(
         email=email,
         password_hash=hash_password(password),
@@ -329,6 +335,8 @@ def register(
         billing_mode=TOKENS,
         free_generations=free_count,
         free_generations_granted=free_count,
+        signup_source=source,
+        signup_utm=utm,
         account_role=role,
         email_verified=not needs_code,
     )
@@ -345,6 +353,8 @@ def register(
     db.refresh(user)
     logger.info("registered user %s (%s)", user.id, role)
     signup_detail = "Signed up as an affiliate partner" if role == "affiliate" else f"Signed up on the {user.plan} plan"
+    if source == ad_source.META:
+        signup_detail += " · from Meta ads"
     log_activity(db, user.id, "signup", signup_detail)
     # Referral credit is decided at sign-up, while the referral cookie is here.
     device, ip = _fingerprint(request)
@@ -358,6 +368,18 @@ def register(
     set_session_cookie(response, create_session_token(user))
     _welcome_new_account(db, user, request)
     return UserProfile.of(user, db)
+
+
+@router.get("/ad-offer")
+def ad_offer(request: Request, db: Session = Depends(get_db)) -> dict:
+    """The sign-up gift for a visitor who came from a Meta ad: how many free generations, 0 for none."""
+
+    from .tokens import get_free_trial
+
+    source, _ = ad_source.from_request(request)
+    trial = get_free_trial(db)
+    count = trial["count"] if trial["enabled"] and source == ad_source.META else 0
+    return {"source": source, "count": count}
 
 
 @router.post("/verify-email", response_model=UserProfile)

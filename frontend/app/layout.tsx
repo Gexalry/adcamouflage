@@ -5,6 +5,7 @@ import { Instrument_Serif } from "next/font/google";
 import localFont from "next/font/local";
 
 import MetaPixel from "@/components/MetaPixel";
+import AdSourceCapture from "@/components/ads/AdSourceCapture";
 import RefCapture from "@/components/RefCapture";
 import { DECK_THEME_SCRIPT } from "@/lib/deckThemeScript";
 import { siteUrl } from "@/lib/seo";
@@ -86,6 +87,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <MetaPixel />
         <RefCapture />
+        <AdSourceCapture />
       </body>
     </html>
   );

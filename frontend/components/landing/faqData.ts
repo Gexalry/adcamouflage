@@ -17,7 +17,7 @@ export const FAQS = [
   },
   {
     q: "Do I get free generations before buying a plan?",
-    a: "Yes — creating an account is free and every new sign-up receives 3 free generations to test ProteusFlow immediately. To keep generating after those 3 or unlock full monthly volume, you subscribe to a 30-day Starter, Pro, or Max plan (Pro and Max add full AI layers for Meta, TikTok, and YouTube; failed server renders refund 100% automatically).",
+    a: "Creating an account is free, but free generations come only with special offers (for example from our Facebook and Instagram ads). To start generating, you subscribe to a 30-day Starter, Pro, or Max plan (Pro and Max add full AI layers for Meta, TikTok, and YouTube; failed server renders refund 100% automatically).",
     tag: "Plans & Refunds",
   },
   {

@@ -34,6 +34,7 @@ import SupportBotWidget from "@/components/help/SupportBotWidget";
 import WorkspaceCaseStudySection from "@/components/help/WorkspaceCaseStudySection";
 import WorkspaceTutorialSection from "@/components/help/WorkspaceTutorialSection";
 import FirstRenderTrialModal from "@/components/FirstRenderTrialModal";
+import MetaWelcomeModal from "@/components/ads/MetaWelcomeModal";
 import LocalizationPanel from "@/components/LocalizationPanel";
 import OverlayPanel, { createOverlayLayer } from "@/components/OverlayPanel";
 import OverlayPreview from "@/components/OverlayPreview";
@@ -536,6 +537,7 @@ export default function WorkspacePage() {
   useEffect(() => {
     if (!user || user.billing_mode !== "tokens" || user.subscription_active) return;
     if (billing?.subscription) return;
+    if ((billing?.free_generations_total ?? 0) <= 0) return; // never given free generations
     const seenKey = `proteusflow:first_render_popup_seen:${user.id}`;
     try {
       if (window.localStorage.getItem(seenKey) === "1") return;
@@ -557,7 +559,7 @@ export default function WorkspacePage() {
       !batch &&
         billing &&
         billing.batches_total >= 1 &&
-        (billing.free_generations ?? 3) < (billing.free_generations_total ?? 3),
+        (billing.free_generations ?? 0) < (billing.free_generations_total ?? 0),
     );
     if (!finishedCurrentBatch && !priorTrialActivity) return;
 
@@ -727,11 +729,13 @@ export default function WorkspacePage() {
   const hasSubscription = Boolean(user?.subscription_active);
   const freeGenerations =
     tokenMode && !hasSubscription ? Math.max(0, billing?.free_generations ?? user?.free_generations ?? 0) : 0;
-  const freeTotal = Math.max(freeGenerations, billing?.free_generations_total ?? 3);
+  const freeTotal = Math.max(freeGenerations, billing?.free_generations_total ?? 0);
   const inFreeTrial = Boolean(user && tokenMode && !hasSubscription && freeGenerations > 0);
   // No active period and no free signup generations left: subscribe or renew to generate.
   const paywalled = Boolean(user && tokenMode && !hasSubscription && !inFreeTrial);
-  const exhaustedTrial = Boolean(paywalled && !billing?.subscription && (billing?.batches_total ?? 0) > 0);
+  const exhaustedTrial = Boolean(
+    paywalled && !billing?.subscription && (billing?.batches_total ?? 0) > 0 && (billing?.free_generations_total ?? 0) > 0,
+  );
   const perGeneration = billing?.subscription?.tokens_per_generation ?? 0;
   const usableTokens = billing?.balance.usable_tokens ?? user?.tokens_usable ?? 0;
   const dubLangCount =
@@ -842,7 +846,7 @@ export default function WorkspacePage() {
                       <span className="inline-flex items-center gap-1 rounded-full bg-meta-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-meta-700 dark:text-meta-300">
                         <Sparkles className="h-3 w-3" aria-hidden />
                         {exhaustedTrial
-                          ? "3 Free Generations Used"
+                          ? `${plural(freeTotal, "Free Generation")} Used`
                           : postAgreement
                             ? "Account & agreement complete"
                             : "Quick start guide"}
@@ -855,7 +859,7 @@ export default function WorkspacePage() {
                       {billing?.subscription
                         ? "Renew your plan to keep rebuilding rejected ads"
                         : exhaustedTrial
-                          ? "You've used all 3 free generations — subscribe to keep rendering"
+                          ? `You've used all ${plural(freeTotal, "free generation")} — subscribe to keep rendering`
                           : "Activate a plan to fix rejected & policy-flagged video ads"}
                     </p>
                     <p className="text-xs leading-relaxed text-ink-muted dark:text-slate-400">
@@ -902,7 +906,7 @@ export default function WorkspacePage() {
                         {billing?.subscription
                           ? "Renew your plan to keep generating"
                           : exhaustedTrial
-                            ? "All 3 free generations used — subscribe to continue"
+                            ? `All ${plural(freeTotal, "free generation")} used — subscribe to continue`
                             : "Subscribe to start generating"}
                       </p>
                       <p className="mt-0.5 text-xs leading-relaxed text-ink-muted dark:text-slate-400">
@@ -1412,12 +1416,12 @@ export default function WorkspacePage() {
                           <Coins className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
                           <span>
                             {files.length === 0
-                              ? `Free trial: ${freeGenerations} of ${freeTotal} free signup ${plural(freeTotal, "generation")} remaining.`
-                              : `${plural(generations, "generation")} queued — uses ${generations} of ${freeGenerations} remaining free signup ${plural(freeGenerations, "generation")}.`}
+                              ? `Free trial: ${freeGenerations} of ${plural(freeTotal, "free generation")} remaining.`
+                              : `${plural(generations, "generation")} queued — uses ${generations} of ${plural(freeGenerations, "remaining free generation")}.`}
                             {shortOfFreeGenerations ? (
                               <>
                                 {" "}
-                                Only {freeGenerations} free {plural(freeGenerations, "generation")} left — reduce
+                                Only {plural(freeGenerations, "free generation")} left — reduce
                                 files/variants or{" "}
                                 <Link href="/app/plan" className="font-semibold underline">
                                   subscribe to a plan
@@ -1628,6 +1632,7 @@ export default function WorkspacePage() {
         completedCount={firstRenderCompleted}
         onClose={() => setFirstRenderOpen(false)}
       />
+      <MetaWelcomeModal userId={user?.id ?? null} fromMeta={user?.signup_source === "meta"} freeLeft={freeGenerations} />
       <SupportBotWidget onOpenGuide={openHelpDrawer} />
       <ThemeDock />
     </WorkspaceShell>

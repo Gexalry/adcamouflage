@@ -28,6 +28,8 @@ export interface UserProfile {
   subscription_active: boolean;
   /** Complimentary signup generations left before first paid plan (older APIs omit it). */
   free_generations?: number;
+  /** "meta" when the account signed up from a Facebook / Instagram ad. */
+  signup_source?: string;
   /** True for accounts made with Google until a password is set (older APIs leave it out). */
   social_only?: boolean;
 }

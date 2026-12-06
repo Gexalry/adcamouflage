@@ -19,7 +19,7 @@ export function subscriptionStatus(sub: Subscription): { text: string; tone: str
   const current = sub.subscription;
   if (!current) {
     const freeLeft = Math.max(0, sub.free_generations ?? 0);
-    const freeTotal = Math.max(freeLeft, sub.free_generations_total ?? 3);
+    const freeTotal = Math.max(freeLeft, sub.free_generations_total ?? 0);
     if (freeLeft > 0) {
       return {
         text: `Free trial · ${freeLeft}/${freeTotal} free`,
@@ -56,7 +56,7 @@ export function TokenHero({ sub }: TokenHeroProps) {
   const status = subscriptionStatus(sub);
   const perGeneration = current?.tokens_per_generation ?? 0;
   const freeLeft = !current ? Math.max(0, sub.free_generations ?? 0) : 0;
-  const freeTotal = Math.max(freeLeft, sub.free_generations_total ?? 3);
+  const freeTotal = Math.max(freeLeft, sub.free_generations_total ?? 0);
   const inFreeTrial = !current && freeLeft > 0;
   const freeShare = inFreeTrial && freeTotal > 0 ? Math.min(1, freeLeft / freeTotal) : 0;
   const subShare = balance.usable_tokens > 0 ? Math.min(1, Math.max(0, balance.subscription_tokens) / balance.usable_tokens) : 0;
@@ -148,7 +148,7 @@ export function TokenHero({ sub }: TokenHeroProps) {
               </p>
               <p className="text-xs text-ink-subtle">
                 {inFreeTrial
-                  ? "complimentary signup test renders"
+                  ? "complimentary test renders"
                   : perGeneration
                     ? `${perGeneration} tokens per generation`
                     : "subscription + top-up"}
@@ -167,7 +167,7 @@ export function TokenHero({ sub }: TokenHeroProps) {
             role="img"
             aria-label={
               inFreeTrial
-                ? `${freeLeft} of ${freeTotal} free signup generations left`
+                ? `${freeLeft} of ${freeTotal} free generations left`
                 : `${formatTokens(balance.subscription_tokens)} subscription tokens and ${formatTokens(balance.topup_tokens)} top-up tokens`
             }
           >
@@ -229,7 +229,7 @@ export function TokenHero({ sub }: TokenHeroProps) {
             {balance.frozen_topup
               ? `Your ${formatTokens(balance.topup_tokens)} top-up tokens are kept but on hold until you subscribe again.`
               : inFreeTrial
-                ? "New accounts include 3 free generations. Subscribe to Starter, Pro, or Max below once ready."
+                ? "Free generations are used first. Subscribe to Starter, Pro, or Max below once ready."
                 : "Subscription tokens are spent first; top-up tokens never expire while you are subscribed."}
           </p>
         </div>

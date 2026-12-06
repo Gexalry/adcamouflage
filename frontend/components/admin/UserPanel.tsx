@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { MetaBadge } from "@/components/ads/MetaLogo";
 import ActivityFeed from "@/components/admin/ActivityFeed";
 import BillingPanel from "@/components/admin/BillingPanel";
 import SecretBox from "@/components/admin/SecretBox";
@@ -253,7 +254,11 @@ export function UserPanel({ userId, plans, selfId, currency, onClose, onChanged,
                 {user!.is_admin ? <span className="chip !border-amber-300 dark:!border-amber-500/40 !bg-amber-50 dark:!bg-amber-500/10 !text-amber-700 dark:!text-amber-300">Admin</span> : null}
                 {!user!.is_active ? <span className="chip !border-red-300 dark:!border-red-500/40 !bg-red-50 dark:!bg-red-500/10 !text-red-700 dark:!text-red-300">Suspended</span> : null}
                 {user!.plan_expired ? <span className="chip !border-red-300 dark:!border-red-500/40 !bg-red-50 dark:!bg-red-500/10 !text-red-700 dark:!text-red-300">Plan expired</span> : null}
+                {user!.signup_source === "meta" ? <MetaBadge /> : null}
               </div>
+              {user!.signup_source === "meta" && user!.signup_utm ? (
+                <p className="mt-1 text-[11px] text-ink-faint dark:text-slate-500">Ad tags: {user!.signup_utm}</p>
+              ) : null}
               {user!.display_name ? <p className="mt-2 text-sm text-black dark:text-slate-100">{user!.display_name}</p> : null}
               {user!.billing_mode === "legacy" ? (
                 <UsageMeter className="mt-3" used={user!.used_this_month} quota={user!.monthly_quota} />

@@ -38,7 +38,6 @@ from .tokens import (
     balance_summary,
     billing_alerts,
     free_generations_available,
-    get_free_trial,
     get_billing_rules,
     get_token_plans,
     get_topups,
@@ -183,9 +182,9 @@ class Subscription(BaseModel):
     # Render-setting groups the paying plan does not include; the workspace
     # shows their controls locked and the render API switches them off.
     locked_features: list[str] = []
-    # Complimentary signup generations usable before a user's first paid plan.
+    # Complimentary (admin-given) generations usable before a user's first paid plan.
     free_generations: int = 0
-    free_generations_total: int = 3
+    free_generations_total: int = 0
 
 
 class PlanRequestIn(BaseModel):
@@ -327,7 +326,8 @@ def _token_fields(db: Session, user: User, now: datetime) -> dict[str, Any]:
         "team": team_summary(db, user),
         "locked_features": locked_features(db, user),
         "free_generations": free_generations_available(payer),
-        "free_generations_total": max(get_free_trial(db)["count"], free_generations_available(payer)),
+        # What this account was actually given (new sign-ups get none).
+        "free_generations_total": max(int(payer.free_generations_granted or 0), free_generations_available(payer)),
     }
 
 

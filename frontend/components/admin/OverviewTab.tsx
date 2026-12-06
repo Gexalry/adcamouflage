@@ -16,6 +16,7 @@ import {
 import { useEffect, useState } from "react";
 
 import ActivityFeed from "@/components/admin/ActivityFeed";
+import MetaLogo from "@/components/ads/MetaLogo";
 import SeriesChart from "@/components/SeriesChart";
 import NeonCard from "@/components/NeonCard";
 import StatTile from "@/components/StatTile";
@@ -45,12 +46,14 @@ interface OverviewTabProps {
 export function OverviewTab({ overview, refreshKey, onSelectUser, onOpenAnalytics }: OverviewTabProps) {
   const [feed, setFeed] = useState<ActivityEvent[]>([]);
   const [kind, setKind] = useState("");
+  /** "meta" shows only people who signed up from Meta ads. */
+  const [source, setSource] = useState("");
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [healthError, setHealthError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    getActivity(60, kind)
+    getActivity(60, kind, source)
       .then((events) => {
         if (!cancelled) setFeed(events);
       })
@@ -58,7 +61,7 @@ export function OverviewTab({ overview, refreshKey, onSelectUser, onOpenAnalytic
     return () => {
       cancelled = true;
     };
-  }, [kind, refreshKey]);
+  }, [kind, source, refreshKey]);
 
   useEffect(() => {
     getHealth()
@@ -246,6 +249,19 @@ export function OverviewTab({ overview, refreshKey, onSelectUser, onOpenAnalytic
                 {filter.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setSource((current) => (current === "meta" ? "" : "meta"))}
+              className={clsx(
+                "chip inline-flex items-center gap-1.5 transition-colors",
+                source === "meta" && "!border-[#0866FF]/50 !bg-[#0866FF]/10 !text-[#0866FF] dark:!text-[#6ea8ff]",
+              )}
+              aria-pressed={source === "meta"}
+              title="Only people who signed up from a Meta (Facebook / Instagram) ad"
+            >
+              <MetaLogo className="h-3 w-3.5" />
+              Meta ads
+            </button>
           </div>
           <div className="max-h-[640px] overflow-y-auto pr-1">
             <ActivityFeed

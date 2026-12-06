@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Loader2, Lock, Mail, MailCheck, OctagonAlert, Sparkles, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, Gift, Loader2, Lock, Mail, MailCheck, OctagonAlert, User } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { PasswordStrengthMeter } from "@/components/PasswordStrengthMeter";
+import { captureAdSource, cameFromMetaAd, fetchAdOffer } from "@/lib/adSource";
 import { ApiError } from "@/lib/api";
 import {
   fetchMe,
@@ -92,6 +93,21 @@ export function AuthPanel({ mode }: { mode: Mode }) {
       cancelled = true;
     };
   }, []);
+
+  /** Free generations for a visitor who came from a Meta ad; 0 for everyone else. */
+  const [adGift, setAdGift] = useState(0);
+  useEffect(() => {
+    if (mode !== "signup" || isAffiliateFlow) return;
+    captureAdSource();
+    if (!cameFromMetaAd()) return;
+    let cancelled = false;
+    void fetchAdOffer().then((offer) => {
+      if (!cancelled) setAdGift(offer.count);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, isAffiliateFlow]);
 
   useEffect(() => {
     if (oauthErrorCode) {
@@ -292,10 +308,6 @@ export function AuthPanel({ mode }: { mode: Mode }) {
             Use another email
           </button>
         </div>
-        <p className="mt-4 rounded-xl border border-meta-500/25 bg-meta-50/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-700">
-          <span className="font-semibold text-black">3 free generations waiting inside:</span> confirm your email to
-          run 3 studio test renders right away, then subscribe to Starter, Pro, or Max to keep scaling.
-        </p>
         <p className="mt-3 text-[11px] leading-relaxed text-ink-faint">
           No email after a minute? Check your spam or promotions folder.
         </p>
@@ -324,14 +336,16 @@ export function AuthPanel({ mode }: { mode: Mode }) {
         </p>
       </div>
 
-      {mode === "signup" && !isAffiliateFlow ? (
+      {mode === "signup" && !isAffiliateFlow && adGift > 0 ? (
         <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-emerald-400/45 bg-emerald-50/80 px-3.5 py-3 text-xs leading-relaxed text-emerald-950">
-          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+          <Gift className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
           <div>
-            <p className="font-semibold text-black">Includes 3 free generations on sign-up</p>
+            <p className="font-semibold text-black">
+              Includes {adGift} free {adGift === 1 ? "generation" : "generations"} from our Meta ad
+            </p>
             <p className="mt-0.5 text-[11px] text-emerald-900/80">
-              Test ProteusFlow right away with 3 complimentary exports. Subscribe to Starter, Pro, or Max anytime to
-              keep scaling.
+              Create your account to try ProteusFlow right away. Subscribe to Starter, Pro, or Max anytime to keep
+              scaling.
             </p>
           </div>
         </div>
