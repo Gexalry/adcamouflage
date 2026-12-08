@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "proteusflow": {
+      "command": "python3",
+      "args": ["scripts/proteusflow_mcp.py"]
+    }
+  }
+}
