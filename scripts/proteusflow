@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Render from a terminal, or from any agent that can run a shell command.
+#
+#   ./scripts/proteusflow presets
+#   ./scripts/proteusflow probe clip.mp4
+#   ./scripts/proteusflow mutate clip.mp4 --preset balanced --overlay logo.png
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$ROOT/.venv/bin/python"
+
+if [[ ! -x "$PY" ]]; then
+  printf '\n  ProteusFlow has no virtualenv yet. From the repository root:\n\n' >&2
+  printf '    python3 -m venv .venv\n' >&2
+  printf '    .venv/bin/pip install -r backend/requirements.txt\n\n' >&2
+  printf '  ffmpeg must also be on PATH.\n\n' >&2
+  exit 1
+fi
+
+cd "$ROOT/backend"
+exec "$PY" -m app.agent_tool "$@"
